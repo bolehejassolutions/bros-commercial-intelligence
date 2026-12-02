@@ -15,3 +15,9 @@ export function isDemandCreativeReusePreviewEnabled(
     env.BROS_DEMAND_CONTENT_CREATIVE_REVIEW === "enabled" &&
     env.BCI_CONTENT_DEMAND_REUSE === "enabled";
 }
+
+// Neon DEV already trusts this stable host for the gated DEMAND Preview.
+const signInHost = "bros-commercial-intelligence-git-e0a70b-bolehejassolutions-8492.vercel.app";
+export function demandMetaSignInRedirect(host: string | null): string | null {
+  return host === signInHost ? null : `https://${signInHost}/internal/demand-meta-test`;
+}

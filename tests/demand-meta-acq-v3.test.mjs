@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { demandMetaReportingDate } from "../lib/demand/meta-reporting-date.ts";
 import { ACQ_V3, acqObjects, metricKeys, parseAcqReport } from "../lib/demand/acq-v3-report.ts";
 import { createDemandOperatorStatusHandler } from "../lib/demand/meta-operator-http.ts";
 import { createPausedCampaignHttpHandler } from "../lib/demand/meta-paused-campaign-http.ts";
@@ -92,4 +93,9 @@ test("both campaign execution endpoints default to closed before a journal or pr
     const r=await creator(new Request(origin+"/api/internal/demand-meta-campaigns",{method:"POST",
       headers:{...jwt,origin,"content-type":"application/json"},body:JSON.stringify(body)}));assert.equal(r.status,403);
   }
+});
+
+test("HTML date values roll over at Malaysian midnight regardless of the host timezone", () => {
+  assert.equal(demandMetaReportingDate(new Date("2026-12-02T15:59:59Z")), "2026-12-02");
+  assert.equal(demandMetaReportingDate(new Date("2026-12-02T16:00:00Z")), "2026-12-03");
 });

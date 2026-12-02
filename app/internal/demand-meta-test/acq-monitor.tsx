@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { parseAcqReport, type AcqMetrics, type AcqObject, type AcqReport } from "@/lib/demand/acq-v3-report";
 import { demandMetaReportingDate } from "@/lib/demand/meta-reporting-date";
 import { providerMessages } from "./meta-monitor";
@@ -44,6 +44,8 @@ export default function AcqMonitor({getToken}: {getToken: () => Promise<string>}
   const [report, setReport] = useState<AcqReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [interactive, setInteractive] = useState(false);
+  useEffect(() => { setInteractive(true); }, []);
   const today = demandMetaReportingDate(new Date());
 
   async function refresh(event: FormEvent) {
@@ -79,11 +81,11 @@ export default function AcqMonitor({getToken}: {getToken: () => Promise<string>}
   return <section id="demand-monitor" className="demand-toolkit acq-monitor" aria-labelledby="acq-heading">
     <h2 id="acq-heading" className="demand-tools-title">ACQ-V3 campaign monitor</h2>
     <form className="acq-dates" onSubmit={refresh}>
-      <label>From (MYT)<input type="date" required value={since} max={until} disabled={busy}
+      <label>From (MYT)<input type="date" required value={since} max={until} disabled={!interactive || busy}
         onChange={e => {setSince(e.target.value); setReport(null); setMessage("");}} /></label>
-      <label>Through (MYT)<input type="date" required value={until} min={since} max={today} disabled={busy}
+      <label>Through (MYT)<input type="date" required value={until} min={since} max={today} disabled={!interactive || busy}
         onChange={e => {setUntil(e.target.value); setReport(null); setMessage("");}} /></label>
-      <button type="submit" disabled={busy}>{busy ? "Reading…" : "Read ACQ-V3"}</button>
+      <button type="submit" disabled={!interactive || busy}>{busy ? "Reading…" : "Read ACQ-V3"}</button>
     </form>
     {message && <p role="status">{message}</p>}
     {report && campaign && adset && <>

@@ -93,11 +93,23 @@ test('DEMAND browser displays and copies validated reports and withholds invalid
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const page = await context.newPage();
+    page.on('pageerror', error => t.diagnostic(error.message));
     await page.goto(origin);
     const acq = page.getByRole('region', {name: 'ACQ-V3 campaign monitor'});
-    await acq.getByLabel('From (MYT)').fill('2025-03-09');
-    await acq.getByLabel('Through (MYT)').fill('2025-03-09');
-    await acq.getByRole('button', {name: 'Read ACQ-V3'}).click();
+    await acq.locator('button[type="submit"]:enabled').waitFor();
+    const from = acq.getByLabel('From (MYT)');
+    const through = acq.getByLabel('Through (MYT)');
+    await from.fill('2025-03-09');
+    await through.fill('2025-03-09');
+    assert.equal(await from.inputValue(), '2025-03-09');
+    assert.equal(await through.inputValue(), '2025-03-09');
+    const invalidDates = await acq.locator('input:invalid').evaluateAll(inputs => inputs.map(input => input.validationMessage));
+    assert.deepEqual(invalidDates, []);
+    const [acqResponse] = await Promise.all([
+      page.waitForResponse(response => response.url() === `${origin}${routePath}?view=acq-v3&since=2025-03-09&until=2025-03-09`),
+      acq.getByRole('button', {name: 'Read ACQ-V3'}).click(),
+    ]);
+    assert.equal(acqResponse.status(), 200, await acqResponse.text());
     await acq.getByRole('heading', {name: 'Current delivery settings'}).waitFor();
     assert.equal(await acq.locator('tbody tr').count(), 6);
     assert.match(await acq.locator('tbody tr').last().innerText(), /No rows/);

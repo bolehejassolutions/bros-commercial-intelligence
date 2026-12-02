@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isDemandMetaPreviewUiEnabled, DEMAND_META_PREVIEW_BRANCH } from "../lib/demand/meta-preview-ui-gate.ts";
+import { demandMetaSignInRedirect, isDemandMetaPreviewUiEnabled, DEMAND_META_PREVIEW_BRANCH } from "../lib/demand/meta-preview-ui-gate.ts";
 
 test("DEMAND operator test page admits only its exact Preview branch", () => {
   assert.equal(isDemandMetaPreviewUiEnabled({
@@ -27,4 +27,12 @@ test("DEMAND operator test UI can expose safe OFF-mode probes without enabling p
     VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: DEMAND_META_PREVIEW_BRANCH,
     BROS_DEMAND_META_DIRECT_READS: undefined,
   }), true);
+});
+
+test("DEMAND opens sign-in on the registered branch origin", () => {
+  const trusted = "bros-commercial-intelligence-git-e0a70b-bolehejassolutions-8492.vercel.app";
+  assert.equal(demandMetaSignInRedirect(trusted), null);
+  for (const host of ["brosdemand.bolehejas.com", "bros-commercial-intelligence-18deglsvv-bolehejassolutions-8492.vercel.app", null]) {
+    assert.equal(demandMetaSignInRedirect(host), `https://${trusted}/internal/demand-meta-test`);
+  }
 });
