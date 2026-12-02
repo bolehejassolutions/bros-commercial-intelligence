@@ -1,9 +1,13 @@
-import { readDemandOperatorSnapshot, type VerifiedDemandScope } from "./meta-operator-snapshot.ts";
+import { readDemandOperatorSnapshot, withVerifiedDemandRead, type VerifiedDemandScope } from "./meta-operator-snapshot.ts";
 import type { InsightsTransport } from "./meta-insights-readonly.ts";
 import { diagnoseDemandMetaError } from "./meta-provider-diagnosis.mjs";
 import { demandMetaReportingDate } from "./meta-reporting-date.ts";
 
+import { ACQ_V3 } from "./acq-v3-report.ts";
+import { readAcqV3 } from "./meta-acq-v3.ts";
+
 type Deps = Readonly<{
+ acqV3?: boolean;
  enabled:()=>boolean;
  accountId:string; campaignId:string; adsetId?:string; adId?:string; apiVersion:string;
  authorize:(jwt:string)=>Promise<{tenantId:string;principalId:string}>;
@@ -28,8 +32,10 @@ export function createDemandOperatorStatusHandler(deps:Deps) {
      ["x-tenant-id","x-user-id","x-role","x-admin","x-meta-token","x-account-id"].some(x=>request.headers.has(x)))return reply(400,{error:"INVALID_REQUEST"});
   let url:URL;
   try{url=new URL(request.url);}catch{return reply(400,{error:"INVALID_REQUEST"});}
+  const acq = url.pathname === "/api/internal/demand-meta" && url.searchParams.get("view") === "acq-v3";
+  if (acq && !deps.acqV3) return reply(404, {error:"DEMAND_STATUS_DISABLED"});
   const statusView = url.pathname === "/api/internal/demand-meta" &&
-    url.searchParams.getAll("view").length === 1 && url.searchParams.get("view") === "status";
+    url.searchParams.getAll("view").length === 1 && (url.searchParams.get("view") === "status" || acq);
   if ((!statusView && url.pathname !== "/api/internal/demand-meta-status") ||
      url.searchParams.size !== (statusView ? 3 : 2) ||
      url.searchParams.getAll("since").length!==1||
@@ -56,20 +62,14 @@ export function createDemandOperatorStatusHandler(deps:Deps) {
    const resolveScope=async():Promise<VerifiedDemandScope>=>{
     if(++scopeChecks>1)revalidationAttempted=true;
     const scope=await deps.authorize(auth.slice(7));
-    if (!validScope) {
+    if (acq ? deps.accountId !== ACQ_V3.account || !/^v[1-9]\d?\.\d+$/.test(deps.apiVersion) : !validScope) {
      invalidScope = true;
      throw Error("INVALID_SERVER_SCOPE");
     }
     return {principalId:scope.principalId,tenantId:scope.tenantId,accountId:deps.accountId,
       permission:"DEMAND_META_READ",verifiedAt:deps.now().toISOString()};
    };
-   const result=await readDemandOperatorSnapshot({
-    accountId:deps.accountId,apiVersion:deps.apiVersion,
-    since:since!,until:until!,
-    objects:[{kind:"campaign" as const,objectId:deps.campaignId},
-      ...(deps.adsetId?[{kind:"adset" as const,objectId:deps.adsetId}]:[]),
-      ...(deps.adId?[{kind:"ad" as const,objectId:deps.adId}]:[])]
-   },resolveScope,async()=>{
+   const readToken = async () => {
     const token=deps.readToken();
     // Reject missing, malformed or oversized server credentials before any provider request.
     // Meta access tokens are opaque ASCII non-whitespace strings; never trim or repair them.
@@ -77,7 +77,8 @@ export function createDemandOperatorStatusHandler(deps:Deps) {
      tokenMissing=true;throw Error("INVALID_SERVER_TOKEN");
     }
     return token;
-   }, async (url, init) => {
+   };
+   const transport: InsightsTransport = async (url, init) => {
     providerReads++;
     const signal = AbortSignal.any([init.signal, deadline]);
     try {
@@ -101,12 +102,29 @@ export function createDemandOperatorStatusHandler(deps:Deps) {
      providerError ??= signal.aborted ? "DEMAND_META_PROVIDER_TIMEOUT" : "DEMAND_META_PROVIDER_UNAVAILABLE";
      throw Error("META_PROVIDER_READ_FAILED");
     }
-   }, deps.now);
-   return reply(200,{source:"META_GRAPH_API_UNATTESTED",observedAt:result.observedAt,
-    collectedAt:result.collectedAt,account:result.account,insights:result.insights,campaignInsights:result.campaignInsights,
-    status:result.status,verifiedPaidOrders:null,
-    executionAllowed:false,providerAuthorizationIndependentlyAttested:false});
-  }catch{
+   };
+   const attestation = {source:"META_GRAPH_API_UNATTESTED", verifiedPaidOrders:null,
+     providerAuthorizationIndependentlyAttested:false, executionAllowed:false};
+   if (acq) {
+     const result = await withVerifiedDemandRead(deps.accountId, resolveScope, readToken, deps.now,
+       token => readAcqV3({accountId:deps.accountId, apiVersion:deps.apiVersion, since:since!, until:until!}, token, transport));
+     const {tenantId: _tenant, accountId: _account, ...projection} = result;
+     return reply(200, {...projection, ...attestation});
+   }
+   // Preserve the authenticated configuration diagnosis even if the legacy object list is malformed.
+   if (!validScope) await resolveScope();
+   const result = await readDemandOperatorSnapshot({
+    accountId:deps.accountId,apiVersion:deps.apiVersion,
+    since:since!,until:until!,
+    objects:[{kind:"campaign" as const,objectId:deps.campaignId},
+      ...(deps.adsetId?[{kind:"adset" as const,objectId:deps.adsetId}]:[]),
+      ...(deps.adId?[{kind:"ad" as const,objectId:deps.adId}]:[])]
+   }, resolveScope, readToken, transport, deps.now);
+   return reply(200,{...attestation,observedAt:result.observedAt,collectedAt:result.collectedAt,
+     account:result.account,insights:result.insights,campaignInsights:result.campaignInsights,status:result.status});
+  }catch(error){
+   if (acq && error instanceof Error && error.message === "DEMAND_SESSION_REJECTED") return reply(401,{error:"UNAUTHORIZED"});
+   if (acq && error instanceof Error && error.message === "DEMAND_MEMBERSHIP_UNAVAILABLE") return reply(503,{error:"DEMAND_MEMBERSHIP_UNAVAILABLE"});
    if(invalidScope)return reply(503,{error:"DEMAND_META_SCOPE_UNAVAILABLE"});
    if(tokenMissing)return reply(503,{error:"DEMAND_META_CREDENTIAL_UNAVAILABLE"});
    // After a provider read, schema/semantic parse failures are provider failures too.

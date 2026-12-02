@@ -2,7 +2,7 @@ import type {PilotScope} from './meta-pilot-ledger.ts';
 import {PilotReconciliationRequired} from './meta-pilot-ledger.ts';
 import type {createPausedCampaignService} from './meta-paused-campaign-service.ts';
 import type {createDemandCreativeReview} from './creative-review.ts';
-type Deps={enabled:()=>boolean;authorize:(jwt:string)=>Promise<PilotScope>;
+type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jwt:string)=>Promise<PilotScope>;
   creativeReview?:()=>ReturnType<typeof createDemandCreativeReview>|null;
   service:(scope:PilotScope,reauthorize:()=>Promise<void>)=>ReturnType<typeof createPausedCampaignService>};
 const headers={'Cache-Control':'private, no-store, max-age=0',Pragma:'no-cache',Vary:'Authorization','X-Content-Type-Options':'nosniff'};
@@ -53,16 +53,26 @@ export function createPausedCampaignHttpHandler(deps:Deps){
       }
       const service=deps.service(scope,reauthorize);
       if(p.action==='verify_ledger'&&Object.keys(p).length===1)return json(await service.verifyLedger(scope),200);
-      if(p.action==='preview'&&Object.keys(p).length===2&&Object.hasOwn(p,'draft'))return json(await service.preview(scope,p.draft),200);
+      if(p.action==='preview'&&Object.keys(p).length===2&&Object.hasOwn(p,'draft')){
+        const preview=await service.preview(scope,p.draft);
+        return json(deps.providerActionsEnabled?.() ? preview : {...preview,canCreate:false,
+          blockers:[...preview.blockers,'LIVE_ACCEPTANCE_LOCKED']},200);
+      }
       if(p.action==='reconcile'&&Object.keys(p).length===4&&Object.hasOwn(p,'draft')&&
-         typeof p.planSha256==='string'&&/^[a-f0-9]{64}$/.test(p.planSha256)&&p.authorization==='RECONCILE_PAUSED_ONLY')
+         typeof p.planSha256==='string'&&/^[a-f0-9]{64}$/.test(p.planSha256)&&p.authorization==='RECONCILE_PAUSED_ONLY') {
+        if (!deps.providerActionsEnabled?.()) return json({error:'Provider actions require separate owner approval.'},403);
         return json(await service.reconcile(scope,p.draft,p.planSha256,p.authorization),200);
+      }
       if(p.action==='retry_creative'&&Object.keys(p).length===5&&Object.hasOwn(p,'draft')&&typeof p.recoveryReceipt==='string'&&p.recoveryReceipt.length<=2048&&
-         typeof p.planSha256==='string'&&/^[a-f0-9]{64}$/.test(p.planSha256)&&p.authorization==='RETRY_RECONCILED_PAUSED_CREATIVE')
+         typeof p.planSha256==='string'&&/^[a-f0-9]{64}$/.test(p.planSha256)&&p.authorization==='RETRY_RECONCILED_PAUSED_CREATIVE') {
+        if (!deps.providerActionsEnabled?.()) return json({error:'Provider actions require separate owner approval.'},403);
         return json(await service.retryCreative(scope,p.draft,p.planSha256,p.recoveryReceipt,p.authorization),200);
+      }
       if(p.action==='create_paused'&&Object.keys(p).length===4&&Object.hasOwn(p,'draft')&&
-         typeof p.planSha256==='string'&&/^[a-f0-9]{64}$/.test(p.planSha256)&&p.authorization==='CREATE_PAUSED_ONLY')
+         typeof p.planSha256==='string'&&/^[a-f0-9]{64}$/.test(p.planSha256)&&p.authorization==='CREATE_PAUSED_ONLY') {
+        if (!deps.providerActionsEnabled?.()) return json({error:'Provider actions require separate owner approval.'},403);
         return json(await service.stage(scope,p.draft,p.planSha256,p.authorization),200);
+      }
       return json({error:'Explicit paused-only review and exact unchanged plan are required.'},400);
     }catch(error){return json({error:'Campaign creation is blocked or unconfirmed. Review setup and operation records.',
       reconcileRequired:error instanceof PilotReconciliationRequired},409);}

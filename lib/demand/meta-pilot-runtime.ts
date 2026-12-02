@@ -6,6 +6,7 @@ import { createPilotHttpHandler } from "./meta-pilot-http.ts";
 
 export const handleDemandMetaPilot = createPilotHttpHandler({
   enabled: runtime.enabled,
+  providerActionsEnabled: runtime.providerActionsEnabled,
   authorize: runtime.authorize,
   service: (_scope, reauthorize) => createPilotService({
     environment: process.env, readToken: runtime.readToken,

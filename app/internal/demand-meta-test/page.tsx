@@ -6,7 +6,7 @@ import "../bros-luminous.css";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-export const metadata = { robots: { index: false, follow: false }, title: "BROS DEMAND | Private Preview Test" };
+export const metadata = { robots: { index: false, follow: false }, title: "BROS DEMAND | Meta campaign monitor" };
 
 /**
  * The test UI is NOT evidence of live Meta access, and must not be

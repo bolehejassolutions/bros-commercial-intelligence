@@ -1,3 +1,5 @@
+import { ACQ_V3 } from "../../lib/demand/acq-v3-report.ts";
+import { acqFixture } from "./demand-monitor-acq-fixture.ts";
 import { createDemandOperatorStatusHandler } from "@/lib/demand/meta-operator-http";
 
 const accountId = "act_10000000001";
@@ -7,7 +9,7 @@ const metaToken = "synthetic-browser-meta-token";
 const version = "v26.0";
 const reply = (body: object) => ({ ok: true, json: async () => body });
 
-export const handleDemandMetaOperatorStatus = createDemandOperatorStatusHandler({
+const historical = createDemandOperatorStatusHandler({
   enabled: () => process.env.DEMAND_MONITOR_FIXTURE === "isolated_browser",
   accountId,
   campaignId,
@@ -60,3 +62,17 @@ export const handleDemandMetaOperatorStatus = createDemandOperatorStatusHandler(
 });
 
 export const handleDemandMetaPrivatePreview = () => new Response(null, { status: 404 });
+
+const acquisition = createDemandOperatorStatusHandler({
+  acqV3:true, enabled:()=>process.env.DEMAND_MONITOR_FIXTURE === "isolated_browser",
+  accountId:ACQ_V3.account, campaignId, apiVersion:version,
+  authorize:async candidate => {if (candidate !== token) throw Error(); return {principalId:"fixture_operator",tenantId:"fixture_tenant"};},
+  readToken:()=>metaToken, now:()=>new Date(),
+  transport:async (input, init) => {
+    const url = new URL(input);
+    if (url.origin !== "https://graph.facebook.com" || init.method !== "GET" || init.headers.Authorization !== "Bearer " + metaToken) throw Error();
+    return reply(acqFixture(url));
+  },
+});
+export const handleDemandMetaOperatorStatus = (request: Request) =>
+  new URL(request.url).searchParams.get("view") === "acq-v3" ? acquisition(request) : historical(request);

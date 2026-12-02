@@ -5,6 +5,7 @@ import type { createPilotService } from "./meta-pilot-service.ts";
 type Service = ReturnType<typeof createPilotService>;
 type Dependencies = {
   enabled: () => boolean;
+  providerActionsEnabled?: () => boolean;
   authorize: (jwt: string) => Promise<PilotScope>;
   service: (scope: PilotScope, reauthorize: () => Promise<void>) => Service;
 };
@@ -50,7 +51,11 @@ export function createPilotHttpHandler(deps: Dependencies) {
     };
     const service = deps.service(scope, reauthorize);
     try {
-      if (request.method === "GET") return json(await service.readiness(scope), 200);
+      if (request.method === "GET") {
+        const readiness = await service.readiness(scope);
+        return json(deps.providerActionsEnabled?.() ? readiness : {...readiness, canStage:false, canActivate:false, canPause:false}, 200);
+      }
+      if (!deps.providerActionsEnabled?.()) return json({error:"Provider actions require separate owner approval."},403);
       let form: FormData;
       try { form = await boundedForm(request); } catch { return json({ error: "Campaign form rejected." }, 400); }
       const action = form.get("action");

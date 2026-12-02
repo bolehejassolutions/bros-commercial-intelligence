@@ -6,6 +6,8 @@ on:
       - '.github/workflows/demand-monitor-browser.yml'
       - 'app/internal/demand-meta-test/**'
       - 'app/api/internal/demand-meta/**'
+      - 'lib/demand/acq-v3-report.ts'
+      - 'lib/demand/meta-acq-v3.ts'
       - 'lib/demand/meta-monitor-response.ts'
       - 'lib/demand/meta-insights-readonly.ts'
       - 'lib/demand/meta-insights-funnel.ts'

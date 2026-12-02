@@ -294,7 +294,7 @@ function http(overrides = {}) {
   const calls = [];
   const service = { readiness: async () => ({ checked: true }), stage: async () => { calls.push("stage"); return {}; },
     activate: async () => { calls.push("activate"); return {}; }, pause: async () => { calls.push("pause"); return {}; } };
-  const handle = createPilotHttpHandler({ enabled: () => true, authorize: async () => scope,
+  const handle = createPilotHttpHandler({ enabled: () => true, providerActionsEnabled: () => true, authorize: async () => scope,
     service: () => service, ...overrides }); return { handle, calls, service };
 }
 const token = { Authorization: "Bearer synthetic.jwt.value" };

@@ -40,7 +40,9 @@ async function prepareFixture(root) {
     writeFile(join(app, 'page.tsx'), [
       '"use client";',
       'import MetaMonitor from "@/app/internal/demand-meta-test/meta-monitor";',
-      'export default function Page() { return <MetaMonitor getToken={async () => "demand.browser.fixture"} />; }',
+      'import AcqMonitor from "@/app/internal/demand-meta-test/acq-monitor";',
+      'const token = async () => "demand.browser.fixture";',
+      'export default function Page() { return <><MetaMonitor getToken={token} /><AcqMonitor getToken={token} /></>; }',
     ].join('\n')),
     cp(join(repo, 'app/api/internal/demand-meta/route.ts'), join(api, 'route.ts')),
   ]);
@@ -92,6 +94,15 @@ test('DEMAND browser displays and copies validated reports and withholds invalid
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const page = await context.newPage();
     await page.goto(origin);
+    const acq = page.getByRole('region', {name: 'ACQ-V3 campaign monitor'});
+    await acq.getByLabel('From (MYT)').fill('2025-03-09');
+    await acq.getByLabel('Through (MYT)').fill('2025-03-09');
+    await acq.getByRole('button', {name: 'Read ACQ-V3'}).click();
+    await acq.getByRole('heading', {name: 'Current delivery settings'}).waitFor();
+    assert.equal(await acq.locator('tbody tr').count(), 6);
+    assert.match(await acq.locator('tbody tr').last().innerText(), /No rows/);
+    assert.match(await acq.locator('dl.acq-settings').innerText(), /350\.00/);
+    assert.match(await acq.getByRole('link', {name:'Download dated report'}).getAttribute('download'), /2025-03-09/);
     const monitor = page.getByRole('region', { name: 'Meta Ads monitor' });
     const copy = monitor.getByRole('button', { name: 'Copy report for comparison' });
     assert.equal(await copy.count(), 0);

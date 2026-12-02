@@ -226,8 +226,9 @@ const pilotTransaction: PilotTransaction = async fn => {
 
 async function authorizeDemandOperator(jwt: string) {
   const principal = await verifier(jwt);
-  if (!principal || principal.authenticated !== true) throw Error();
-  const grants = await getMemberships(() => {})(principal.userId, "demand");
+  if (!principal || principal.authenticated !== true) throw Error("DEMAND_SESSION_REJECTED");
+  const grants = await Promise.resolve().then(() => getMemberships(() => {})(principal.userId, "demand"))
+    .catch(() => { throw Error("DEMAND_MEMBERSHIP_UNAVAILABLE"); });
   if (grants.length !== 1 || grants[0].active !== true || grants[0].product !== "demand" ||
       grants[0].principalId !== principal.userId ||
       grants[0].tenantId.toLowerCase() !== process.env.BROS_DEMAND_META_TENANT_ID?.toLowerCase()) throw Error();
@@ -236,6 +237,7 @@ async function authorizeDemandOperator(jwt: string) {
 
 export const demandMetaPilotRuntime = {
   enabled,
+  providerActionsEnabled: () => enabled() && process.env.BROS_DEMAND_META_LIVE_ACCEPTANCE === "owner-approved-v1",
   readToken: () => enabled() && process.env.BROS_DEMAND_META_ACCOUNT_ID === operatorAccountId
     ? process.env.BROS_DEMAND_META_ADS_READ_TOKEN ?? null : null,
   async authorize(jwt: string) {
@@ -289,6 +291,7 @@ async function readOperatorGraphJson(response: Response): Promise<unknown> {
 
 /** Isolated operator status/Insights GET: Preview-only, explicit additional flag, no Meta writes. */
 const operatorStatusHandler=createDemandOperatorStatusHandler({
+ acqV3:true,
  enabled:()=>admissionConfigured() && process.env.BROS_DEMAND_META_OPERATOR_STATUS==="enabled" &&
   process.env.BROS_DEMAND_META_ACCOUNT_ID === operatorAccountId,
  accountId:process.env.BROS_DEMAND_META_ACCOUNT_ID??"act_0",

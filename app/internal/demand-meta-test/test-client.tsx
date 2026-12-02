@@ -6,6 +6,7 @@ import { BetterAuthVanillaAdapter, type BetterAuthVanillaAdapterInstance } from 
 import { requestNeonPreviewToken, requestNeonPreviewSession, NeonPreviewTokenUnavailable } from "@/lib/bci/neon-preview-client-token";
 import CampaignPilot from "./campaign-pilot";
 import MetaMonitor from "./meta-monitor";
+import AcqMonitor from "./acq-monitor";
 import PortfolioLineagePanel from "./portfolio-lineage-panel";
 import { demandMetaBrowserDiagnostic, type DemandMetaBrowserPhase } from "@/lib/demand/meta-browser-diagnostic";
 
@@ -52,7 +53,7 @@ export default function DemandMetaTestClient({ creativeReuseAvailable }: { creat
     verifiedSession().then(ok => {
       if (!alive) return;
       setStage(ok ? "ready" : "start");
-      setNotice(ok ? "Approved Neon Auth session found." : "Use your approved Neon Auth email to sign in. Supabase BCI login is separate.");
+      setNotice(ok ? "Approved Neon Auth session found." : "Request an email code to open the ACQ-V3 monitor.");
     }).catch(() => {
       if (alive) { setStage("start"); setNotice("Session unavailable. You may request a sign-in code."); }
     });
@@ -344,15 +345,22 @@ export default function DemandMetaTestClient({ creativeReuseAvailable }: { creat
     } finally { setBusy(false); }
   }
 
+  async function monitorToken() {
+    if (!(await verifiedSession())) {
+      setStage("start");
+      setNotice("Sign in again to read the Meta report.");
+      throw new Error("DEMAND_SESSION_EXPIRED");
+    }
+    return requestNeonPreviewToken(auth());
+  }
+
   return (
     <main className="auth-shell neon-preview-shell bros-luminous demand-studio">
       <section className="auth-card" aria-labelledby="demand-test-heading">
         <div className="demand-hero">
           <span className="luminous-product-pill">BROS DEMAND · PRIVATE PREVIEW</span>
-          <p className="luminous-eyebrow" style={{ marginTop: 24 }}>ACQUISITION / INTELLIGENCE / EXECUTION</p>
-          <h1 id="demand-test-heading">Turn demand into<br/>decisions you can verify.</h1>
-          <p className="demand-lede">Research, diagnose and prepare Meta campaigns with evidence-led controls. Publishing and spending remain separately authorized.</p>
-          <p className="luminous-note">Vercel Authentication protects this Preview. Neon Auth is a separate operator sign-in. This is an internal build, not a customer-ready product.</p>
+          <h1 id="demand-test-heading">Meta campaign monitor</h1>
+          <p className="demand-lede">Review ACQ-V3 delivery, budget and performance in your Meta ad account.</p>
           <nav className="luminous-nav" aria-label="DEMAND workspace sections">
             {stage === "ready" ? <a href="#demand-monitor">Meta Ads monitor</a> : null}
             <a href="#demand-tools">Diagnostics & access</a>
@@ -364,14 +372,10 @@ export default function DemandMetaTestClient({ creativeReuseAvailable }: { creat
         </div>
         <p role="status" aria-live="polite">{notice}</p>
         {stage === "ready" && evidenceNotice !== null ? <p role="status" aria-label="DEV evidence receipt">{evidenceNotice}</p> : null}
-        {stage === "ready" ? <MetaMonitor getToken={async () => {
-          if (!(await verifiedSession())) {
-            setStage("start");
-            setNotice("Sign in again to read Meta status and Insights.");
-            throw new Error("DEMAND_SESSION_EXPIRED");
-          }
-          return requestNeonPreviewToken(auth());
-        }} /> : null}
+        {stage === "ready" && <>
+          <AcqMonitor getToken={monitorToken} />
+          <details><summary>Historical pilot monitor and reports</summary><MetaMonitor getToken={monitorToken} /></details>
+        </>}
         <div id="demand-tools" className="demand-toolkit">
           <div className="luminous-section-heading">
             <h2 className="demand-tools-title">Workspace access & diagnostics</h2>

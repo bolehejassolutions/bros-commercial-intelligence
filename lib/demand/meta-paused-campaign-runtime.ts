@@ -16,7 +16,7 @@ const creativeReview = createDemandPreviewCreativeReview({
   now: Date.now,
 });
 
-export const handleDemandPausedCampaign=createPausedCampaignHttpHandler({enabled:runtime.enabled,
+export const handleDemandPausedCampaign=createPausedCampaignHttpHandler({enabled:runtime.enabled, providerActionsEnabled:runtime.providerActionsEnabled,
   authorize:runtime.authorize,creativeReview,service:(_scope,reauthorize)=>createPausedCampaignService({
     environment:process.env,reauthorize,now:Date.now,
     verifyLedger:runtime.verifyCampaignLedger,

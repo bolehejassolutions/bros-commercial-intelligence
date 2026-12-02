@@ -4,7 +4,8 @@ import { useState, type FormEvent } from "react";
 import { parseDemandMonitorResponse, type DemandMonitorSnapshot } from "@/lib/demand/meta-monitor-response";
 import { demandMetaReportingDate } from "@/lib/demand/meta-reporting-date";
 
-const providerMessages: Record<string, string> = {
+export const providerMessages: Record<string, string> = {
+  DEMAND_MEMBERSHIP_UNAVAILABLE: "DEMAND could not verify tenant membership with its access service.",
   DEMAND_STATUS_DISABLED: "Meta monitoring is disabled for this Preview.",
   INVALID_REPORTING_WINDOW: "Choose a past or current window of up to 31 calendar days.",
   UNAUTHORIZED: "Sign in again to read Meta data.",
@@ -160,7 +161,7 @@ export default function MetaMonitor({ getToken }: { getToken: () => Promise<stri
   }
 
   return (
-    <section id="demand-monitor" className="demand-toolkit" aria-labelledby="demand-monitor-title">
+    <section id="demand-pilot-monitor" className="demand-toolkit" aria-labelledby="demand-monitor-title">
       <h2 id="demand-monitor-title" className="demand-tools-title">Meta Ads monitor</h2>
       <p>Choose up to 31 days in the Meta account’s Malaysia time zone.</p>
       <form className="auth-form" onSubmit={load}>

@@ -10,7 +10,7 @@ const date = (x:unknown):x is string => typeof x==="string" && /^\d{4}-\d{2}-\d{
 // Impression and click counts are discrete observations: never coerce fractional textual counts.
 const metric = (x:unknown):number => typeof x==="string" && /^(?:0|[1-9]\d*)$/.test(x) && Number.isSafeInteger(Number(x)) ? Number(x) : deny();
 // MYR account spend must be an exact non-negative cent amount; never silently round sub-cent provider values.
-const spendMetric = (x:unknown):number => {
+export const parseMetaSpend = (x:unknown):number => {
  if(typeof x!=="string" || !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(x)) deny();
  // Parse integer cents without floating-point rounding. Reject amounts whose cents
  // cannot survive conversion to the public numeric spend representation exactly.
@@ -67,7 +67,7 @@ async function readInsights(req:InsightsRequest,token:string,transport:InsightsT
   if (!obj(row) || row.account_id!==req.accountId.slice(4) || row.account_currency!=="MYR" ||
    row.date_start!==req.since || row.date_stop!==req.until ||
    (campaignId!==null && row.campaign_id!==campaignId)) deny();
-  const spend=spendMetric(row.spend),impressions=metric(row.impressions),clicks=metric(row.clicks);
+  const spend=parseMetaSpend(row.spend),impressions=metric(row.impressions),clicks=metric(row.clicks);
   if (!Number.isSafeInteger(impressions) || !Number.isSafeInteger(clicks) || !Number.isSafeInteger(Math.round(spend*100))) deny();
   const purchaseResults = campaignId === null ? null : projectCampaignPurchases(readCampaignActionCounts(row.actions));
   return { purchaseResults, report: Object.freeze({source:"META_GRAPH_API_UNATTESTED" as const,observedAt:req.observedAt,collectedAt,
