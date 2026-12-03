@@ -116,7 +116,8 @@ test('DEMAND browser displays and copies validated reports and withholds invalid
     await acq.getByRole('heading', {name: 'Current delivery settings'}).waitFor();
     assert.equal(await acq.locator('tbody tr').count(), 6);
     assert.match(await acq.locator('tbody tr').last().innerText(), /No rows/);
-    assert.match(await acq.locator('dl.acq-settings').innerText(), /350\.00/);
+    const deliverySettings = acq.locator('dl.acq-settings').filter({ has: acq.getByText('Ad set targeting', { exact: true }) });
+    assert.match(await deliverySettings.innerText(), /350\.00/);
     assert.match(await acq.getByRole('link', {name:'Download dated report'}).getAttribute('download'), /2025-03-09/);
     await acq.getByRole('heading',{name:'Landing-page performance'}).waitFor();
     assert.match(await acq.getByText(/Approved flight comparison/).innerText(), /0 differences, 0 unknown/);
