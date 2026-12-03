@@ -16,7 +16,7 @@ async function freePort() {
   const socket = createServer();
   const port = await new Promise((resolve, reject) => {
     socket.once('error', reject);
-    socket.listen(0, '127.0.0.1', () => resolve(socket.address().port));
+    socket.listen(0, 'localhost', () => resolve(socket.address().port));
   });
   await new Promise((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
   return port;
@@ -78,9 +78,12 @@ test('DEMAND browser displays and copies validated reports and withholds invalid
   });
   await prepareFixture(root);
   const port = await freePort();
-  const origin = `http://127.0.0.1:${port}`;
+  // NextRequest canonicalizes loopback IPs to localhost; match the browser Origin.
+  const origin = `http://localhost:${port}`;
+  const campaignRouteUrl = `${origin}/api/internal/demand-meta-campaigns`;
+  const campaignPost = response => response.url() === campaignRouteUrl && response.request().method() === 'POST';
   const child = spawn(process.execPath, [
-    join(repo, 'node_modules/next/dist/bin/next'), 'dev', '--webpack', '--hostname', '127.0.0.1', '--port', String(port),
+    join(repo, 'node_modules/next/dist/bin/next'), 'dev', '--webpack', '--hostname', 'localhost', '--port', String(port),
   ], { cwd: root, env: { PATH: process.env.PATH, NEXT_TELEMETRY_DISABLED: '1', DEMAND_MONITOR_FIXTURE: 'isolated_browser' } });
   let output = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { output = (output + data).slice(-10000); });
@@ -122,12 +125,17 @@ test('DEMAND browser displays and copies validated reports and withholds invalid
     await acq.getByRole('heading',{name:'Landing-page performance'}).waitFor();
     assert.match(await acq.getByText(/Approved flight comparison/).innerText(), /0 differences, 0 unknown/);
     await acq.getByText('Rehearse a campaign change',{exact:true}).click();
-    await acq.getByRole('button',{name:'Review operation'}).click();
+    const [operationReview] = await Promise.all([
+      page.waitForResponse(campaignPost),
+      acq.getByRole('button',{name:'Review operation'}).click(),
+    ]);
+    assert.equal(operationReview.status(), 200, await operationReview.text());
     const confirmation = acq.getByRole('button',{name:'Run approved simulation'});
     await confirmation.waitFor();
     assert.equal(await confirmation.isEnabled(), false);
     await acq.getByRole('checkbox',{name:'Approve this simulation'}).check();
-    await confirmation.click();
+    const [operationSimulation] = await Promise.all([page.waitForResponse(campaignPost), confirmation.click()]);
+    assert.equal(operationSimulation.status(), 200, await operationSimulation.text());
     await acq.getByText('Simulation completed with zero Meta writes.').waitFor();
     // Native pickers may commit a valid field value without a React change event.
     await from.evaluate(input=>{input.value='2025-03-08';});
