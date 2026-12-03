@@ -1,3 +1,5 @@
+import { createPausedCampaignHttpHandler } from "../../lib/demand/meta-paused-campaign-http.ts";
+import { parseAcqReport } from "../../lib/demand/acq-v3-report.ts";
 import { ACQ_V3 } from "../../lib/demand/acq-v3-report.ts";
 import { acqFixture } from "./demand-monitor-acq-fixture.ts";
 import { createDemandOperatorStatusHandler } from "@/lib/demand/meta-operator-http";
@@ -76,3 +78,19 @@ const acquisition = createDemandOperatorStatusHandler({
 });
 export const handleDemandMetaOperatorStatus = (request: Request) =>
   new URL(request.url).searchParams.get("view") === "acq-v3" ? acquisition(request) : historical(request);
+
+export const handleDemandPausedCampaign = createPausedCampaignHttpHandler({
+  enabled:()=>process.env.DEMAND_MONITOR_FIXTURE === "isolated_browser",
+  authorize:async candidate=>{
+    if (candidate !== token) throw Error();
+    return {principalId:"fixture_operator",tenantId:"fixture_tenant"};
+  },
+  readAcq:async (candidate,since,until)=>{
+    const qs = new URLSearchParams({view:"acq-v3",since,until});
+    const result = await acquisition(new Request("https://fixture.example/api/internal/demand-meta?"+qs, {
+      headers:{authorization:"Bearer "+candidate},
+    }));
+    return result.ok ? parseAcqReport(await result.json(),since,until) : null;
+  },
+  service:()=>{throw Error("Provider mutation service must not run in a rehearsal");},
+});

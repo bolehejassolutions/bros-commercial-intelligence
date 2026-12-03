@@ -7,6 +7,7 @@ import { requestNeonPreviewToken, requestNeonPreviewSession, NeonPreviewTokenUna
 import CampaignPilot from "./campaign-pilot";
 import MetaMonitor from "./meta-monitor";
 import AcqMonitor from "./acq-monitor";
+import ContentIntake from "./content-intake";
 import PortfolioLineagePanel from "./portfolio-lineage-panel";
 import { demandMetaBrowserDiagnostic, type DemandMetaBrowserPhase } from "@/lib/demand/meta-browser-diagnostic";
 
@@ -364,8 +365,8 @@ export default function DemandMetaTestClient({ creativeReuseAvailable }: { creat
           <nav className="luminous-nav" aria-label="DEMAND workspace sections">
             {stage === "ready" ? <a href="#demand-monitor">Meta Ads monitor</a> : null}
             <a href="#demand-tools">Diagnostics & access</a>
-            <a href="#demand-campaigns">Campaign studio</a>
-            <a href="#demand-attribution">CONTENT handoff</a>
+            {stage === "ready" && <><a href="#demand-campaigns">Historical campaign controls</a>
+              <a href="#demand-attribution">CONTENT handoff</a></>}
             {stage === "ready" && creativeReuseAvailable &&
               <a href="/internal/neon-preview/content-review">Review a CONTENT original</a>}
           </nav>
@@ -409,18 +410,21 @@ export default function DemandMetaTestClient({ creativeReuseAvailable }: { creat
           ) : null}
         </div>
         </div>
-        <section id="demand-campaigns" aria-label="Meta campaigns">
+        {stage === "ready" && <>
+        <details id="demand-campaigns" className="acq-secondary"><summary>Historical campaign controls · V5 RM140</summary>
         <CampaignPilot signedIn={stage === "ready"} getToken={async () => {
           if (!(await verifiedSession())) { setStage("start"); throw new Error("Sign in again to check campaign access."); }
           return requestNeonPreviewToken(auth());
         }} onSessionExpired={() => { setStage("start"); setNotice("Your session needs a fresh sign-in. No campaign action is certified."); }} />
-        </section>
+        </details>
         <section id="demand-attribution" aria-label="CONTENT to DEMAND acquisition handoff">
+        {creativeReuseAvailable && <ContentIntake getToken={monitorToken} />}
         <PortfolioLineagePanel signedIn={stage === "ready"} getToken={async () => {
           if (!(await verifiedSession())) { setStage("start"); throw new Error("Sign in again to prepare an attribution link."); }
           return requestNeonPreviewToken(auth());
         }} onSessionExpired={() => { setStage("start"); setNotice("The DEMAND session expired. Reauthenticate to continue."); }} />
         </section>
+        </>}
         <p className="demand-privacy-note">No JWT, OTP, access token, tenant ID or database password is shown or written to storage. Provider reads require a manual action and remain restricted to the server-authorized windows; arbitrary campaign selection is unavailable.</p>
       </section>
     </main>

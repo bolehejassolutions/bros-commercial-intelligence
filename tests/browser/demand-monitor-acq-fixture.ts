@@ -25,6 +25,6 @@ export function acqFixture(url: URL): Record<string, unknown> {
   if (item.kind === "ad") return status;
   if (item.kind === "campaign") return {...status,lifetime_budget:"35000",budget_remaining:"27481",
     start_time:"2026-12-01T08:00:00+0800",stop_time:"2026-12-08T08:00:00+0800"};
-  return {...status,targeting:{age_min:20,age_max:55,geo_locations:{countries:["MY"]}},
+  return {...status,start_time:"2026-12-01T08:00:00+0800",end_time:"2026-12-08T08:00:00+0800",targeting:{age_min:20,age_max:55,geo_locations:{countries:["MY"]}},
     promoted_object:{pixel_id:"1636131111400103",custom_event_type:"PURCHASE"}};
 }

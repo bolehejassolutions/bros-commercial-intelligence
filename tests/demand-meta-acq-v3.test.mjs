@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { demandMetaReportingDate } from "../lib/demand/meta-reporting-date.ts";
+import { reviewAcqFlight, landingFunnel, attributionHandoff } from "../lib/demand/acq-v3-review.ts";
 import { ACQ_V3, acqObjects, metricKeys, parseAcqReport } from "../lib/demand/acq-v3-report.ts";
 import { createDemandOperatorStatusHandler } from "../lib/demand/meta-operator-http.ts";
 import { createPausedCampaignHttpHandler } from "../lib/demand/meta-paused-campaign-http.ts";
@@ -98,4 +99,70 @@ test("both campaign execution endpoints default to closed before a journal or pr
 test("HTML date values roll over at Malaysian midnight regardless of the host timezone", () => {
   assert.equal(demandMetaReportingDate(new Date("2026-12-02T15:59:59Z")), "2026-12-02");
   assert.equal(demandMetaReportingDate(new Date("2026-12-02T16:00:00Z")), "2026-12-03");
+});
+
+test("operator flight checks distinguish changed, missing and exact Meta values", async () => {
+  const report = await (await monitor().run()).json();
+  assert.ok(reviewAcqFlight(report).every(check => check.state === "Matches"));
+  report.objects[1].settings.lifetimeBudgetMinor = 14000;
+  report.objects[2].settings.ageMin = null;
+  report.objects[2].settings.countries = ["MY","SG"];
+  const checks = Object.fromEntries(reviewAcqFlight(report).map(check=>[check.label,check]));
+  assert.equal(checks["Campaign lifetime budget"].state, "Differs");
+  assert.equal(checks["Minimum age"].state, "Unknown");
+  assert.equal(checks["Ad set countries"].state, "Differs");
+  assert.equal(checks["Maximum age"].state, "Matches");
+  const row = report.objects[1];
+  Object.assign(row.insights,{spend:35.93,linkClicks:13,landingPageViews:1});
+  assert.equal(landingFunnel(row).viewRate,100/13);
+  assert.equal(landingFunnel(row).costPerView,35.93);
+  Object.assign(row.insights,{spend:0,landingPageViews:0});
+  assert.equal(landingFunnel(row).viewRate,0);
+  assert.equal(landingFunnel(row).costPerView,null);
+  row.insights.linkClicks=null;
+  assert.equal(landingFunnel(row).viewRate,null);
+  const handoff=attributionHandoff(report);
+  assert.equal(handoff.utmCampaign,"bros-sell-acq-v3");
+  assert.equal(handoff.ga4Property,"554239455");
+  assert.equal(handoff.paidOrders,null);
+  assert.equal(handoff.settledRevenue,null);
+});
+
+test("operator simulation is bound to tenant, exact operation and current flight before approval",async()=>{
+  const report=await (await monitor().run()).json();
+  const clock=Date.parse("2026-12-03T04:00:00.000Z");
+  let now=clock, activeScope=scope, writes=0;
+  const handler=createPausedCampaignHttpHandler({
+    enabled:()=>true, now:()=>now, authorize:async()=>activeScope,
+    readAcq:async()=>structuredClone(report),
+    service:()=>{writes++;throw Error("Unreachable management transport");},
+  });
+  const api="https://preview.example/api/internal/demand-meta-campaigns";
+  const post=payload=>handler(new Request(api,{method:"POST",headers:{...jwt,origin:"https://preview.example","content-type":"application/json"},
+    body:JSON.stringify(payload)}));
+  const draft=(operation,name="")=>({action:"review_acq_operation",since:report.since,until:report.until,draft:{operation,name}});
+  for (const row of [["pause","","PAUSED",1],["activate","","ACTIVE",0],["edit","Revised draft name","ACTIVE",1],["create","New paused draft","PAUSED",3]]) {
+    const proposal=draft(row[0],row[1]);
+    const reviewed=await post(proposal);
+    assert.equal(reviewed.status,200);const preview=await reviewed.json();
+    assert.equal(preview.state,"REVIEWED");assert.equal(preview.after,row[2]);assert.equal(preview.changes.length,row[3]);
+    const approve={...proposal,action:"rehearse_acq_operation",approvedDigest:preview.digest,expiresAt:preview.expiresAt};
+    const result=await (await post(approve)).json();
+    assert.equal(result.state,"REHEARSED");assert.equal(result.providerWrites,0);
+    assert.deepEqual(await (await post(approve)).json(),result);
+    assert.equal((await post({...approve,approvedDigest:"0".repeat(64)})).status,409);
+    activeScope={...scope,tenantId:"other_tenant"};
+    assert.equal((await post(approve)).status,409);activeScope=scope;
+    now=preview.expiresAt;
+    assert.equal((await post(approve)).status,409);now=clock;
+  }
+  const proposal=draft("edit","Review only");
+  assert.equal((await post({...proposal,draft:{...proposal.draft,budget:90000}})).status,400);
+  assert.equal((await post({...proposal,accountId:"9999"})).status,400);
+  const first=await (await post(proposal)).json();
+  report.objects[1].name="Changed outside DEMAND";
+  assert.equal((await post({...proposal,action:"rehearse_acq_operation",approvedDigest:first.digest,expiresAt:first.expiresAt})).status,409);
+  report.objects[2].settings.ageMax=45;
+  assert.equal((await post(proposal)).status,409);
+  assert.equal(writes,0);
 });

@@ -4,6 +4,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { parseAcqReport, type AcqMetrics, type AcqObject, type AcqReport } from "@/lib/demand/acq-v3-report";
 import { demandMetaReportingDate } from "@/lib/demand/meta-reporting-date";
 import { providerMessages } from "./meta-monitor";
+import { acquisitionAnalytics, attributionHandoff, landingFunnel, reviewAcqFlight } from "@/lib/demand/acq-v3-review";
+import AcqChangeReview from "./acq-change-review";
 import "./acq-monitor.css";
 
 const cash = new Intl.NumberFormat("en-MY", {style: "currency", currency: "MYR"});
@@ -48,18 +50,20 @@ export default function AcqMonitor({getToken}: {getToken: () => Promise<string>}
   useEffect(() => { setInteractive(true); }, []);
   const today = demandMetaReportingDate(new Date());
 
-  async function refresh(event: FormEvent) {
+  async function refresh(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    setReport(null);
-    if (!since || !until || since > until || until > today || (Date.parse(until) - Date.parse(since)) >= 31 * 86400000) {
+    const fields = new FormData(event.currentTarget);
+    const from = String(fields.get("since") ?? ""), through = String(fields.get("until") ?? "");
+    setSince(from); setUntil(through); setReport(null);
+    if (!from || !through || from > through || through > today || (Date.parse(through) - Date.parse(from)) >= 31 * 86400000) {
       setMessage(providerMessages.INVALID_REPORTING_WINDOW); return;
     }
     setBusy(true);
     setMessage("Reading ACQ-V3 from Meta…");
     try {
       const token = await getToken();
-      const query = new URLSearchParams({view: "acq-v3", since, until});
+      const query = new URLSearchParams({view: "acq-v3", since:from, until:through});
       const result = await fetch("/api/internal/demand-meta?" + query, {method: "GET", cache: "no-store", redirect: "error",
         headers: {Authorization: "Bearer " + token}});
       if (!result.headers.get("cache-control")?.includes("no-store") ||
@@ -69,7 +73,7 @@ export default function AcqMonitor({getToken}: {getToken: () => Promise<string>}
         const description = typeof data?.error === "string" && Object.hasOwn(providerMessages, data.error) ? providerMessages[data.error] : "The report is unavailable.";
         setMessage(description + " (HTTP " + result.status + ")"); return;
       }
-      const snapshot = parseAcqReport(data, since, until);
+      const snapshot = parseAcqReport(data, from, through);
       if (!snapshot) { setMessage("The response did not match the campaign, objects or reporting window."); return; }
       setReport(snapshot);
       setMessage("");
@@ -78,12 +82,16 @@ export default function AcqMonitor({getToken}: {getToken: () => Promise<string>}
   }
 
   const campaign = report?.objects[1], adset = report?.objects[2];
+  const funnel = campaign ? landingFunnel(campaign) : null;
+  const checks = report ? reviewAcqFlight(report) : [];
+  const differences = checks.filter(check => check.state === "Differs").length;
+  const unknown = checks.filter(check => check.state === "Unknown").length;
   return <section id="demand-monitor" className="demand-toolkit acq-monitor" aria-labelledby="acq-heading">
     <h2 id="acq-heading" className="demand-tools-title">ACQ-V3 campaign monitor</h2>
     <form className="acq-dates" onSubmit={refresh}>
-      <label>From (MYT)<input type="date" required value={since} max={until} disabled={!interactive || busy}
+      <label>From (MYT)<input type="date" name="since" required value={since} max={until} disabled={!interactive || busy}
         onChange={e => {setSince(e.target.value); setReport(null); setMessage("");}} /></label>
-      <label>Through (MYT)<input type="date" required value={until} min={since} max={today} disabled={!interactive || busy}
+      <label>Through (MYT)<input type="date" name="until" required value={until} min={since} max={today} disabled={!interactive || busy}
         onChange={e => {setUntil(e.target.value); setReport(null); setMessage("");}} /></label>
       <button type="submit" disabled={!interactive || busy}>{busy ? "Reading…" : "Read ACQ-V3"}</button>
     </form>
@@ -94,7 +102,21 @@ export default function AcqMonitor({getToken}: {getToken: () => Promise<string>}
       <dl className="acq-metrics">{measures.map(([key, label]) =>
         <div key={key}><dt>{label}</dt><dd>{metric(key, campaign.insights[key])}</dd></div>)}</dl>
       {campaign.insights.state === "NO_ROWS_NOT_ZERO" && <p>NO_ROWS_NOT_ZERO · Meta returned no campaign row for this window.</p>}
+      <h3>Landing-page performance</h3>
+      {funnel && <dl className="acq-metrics">
+        <div><dt>Link clicks</dt><dd>{metric("linkClicks",funnel.linkClicks)}</dd></div>
+        <div><dt>Landing-page views</dt><dd>{metric("landingPageViews",funnel.landingPageViews)}</dd></div>
+        <div><dt>Views per link click</dt><dd>{metric("ctr",funnel.viewRate)}</dd></div>
+        <div><dt>Cost per landing-page view</dt><dd>{metric("cpc",funnel.costPerView)}</dd></div>
+      </dl>}
       <p>{followUp(campaign)}</p>
+      <details className="acq-secondary"><summary>Reconcile with GA4 and BCI</summary>
+        <p>In BROS SELL Website, select {report.since} through {report.until} and filter Session campaign to <code>{acquisitionAnalytics.campaign}</code> and Session medium to <code>{acquisitionAnalytics.medium}</code>.</p>
+        <p>BCI needs a consented checkout reference matched to a paid HitPay order. A settlement also needs its payout reference. Payment and settlement are unverified for this report.</p>
+        <a href={acquisitionAnalytics.url} target="_blank" rel="noreferrer">Open BROS SELL Analytics</a>
+        <a download={"BCI-ACQ-V3-" + report.since + "-" + report.until + ".json"}
+          href={"data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(attributionHandoff(report),null,2))}>Download BCI reconciliation handoff</a>
+      </details>
       <h3>Current delivery settings</h3>
       <dl className="acq-settings">
         {[campaign, adset].map(row => row.settings && <div key={row.id}>
@@ -104,6 +126,10 @@ export default function AcqMonitor({getToken}: {getToken: () => Promise<string>}
         <div><dt>Ad set targeting</dt><dd>Countries {adset.settings?.countries?.join(", ") || "Unknown"} · Ages {adset.settings?.ageMin ?? "Unknown"}–{adset.settings?.ageMax ?? "Unknown"}</dd>
         <dt>Conversion event and dataset</dt><dd>{adset.settings?.event ?? "Unknown"} · {adset.settings?.dataset ?? "Unknown"}</dd></div>
       </dl>
+      <details className="acq-secondary"><summary>Approved flight comparison · {differences} differences, {unknown} unknown</summary>
+        <dl className="acq-settings">{checks.map(check=><div key={check.label}><dt>{check.label} · {check.state}</dt>
+          <dd>{check.observed ?? "Unknown"}{check.state !== "Matches" && " · Approved " + check.expected}</dd></div>)}</dl>
+      </details>
       <h3>Account, campaign, ad set and ads</h3>
       <div className="acq-scroll" tabIndex={0} aria-label="Delivery and performance by object">
         <table><caption>Each row is a separate Meta aggregation.</caption>
@@ -120,6 +146,7 @@ export default function AcqMonitor({getToken}: {getToken: () => Promise<string>}
         {" "}CPA uses spend divided by reported purchases{campaign.insights.purchaseAction ? " (" + campaign.insights.purchaseAction + ")" : ""}. Merchant settlement requires separate evidence.</p>
       <a download={"ACQ-V3-" + report.since + "-" + report.until + ".json"}
         href={"data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(report,null,2))}>Download dated report</a>
+      <AcqChangeReview key={report.collectedAt} report={report} getToken={getToken} />
     </>}
   </section>;
 }

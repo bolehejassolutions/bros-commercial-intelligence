@@ -26,11 +26,13 @@ async function prepareFixture(root) {
   const source = './' + relative(root, repo).split(sep).join('/');
   const app = join(root, 'app');
   const api = join(app, 'api/internal/demand-meta');
-  await mkdir(api, { recursive: true });
+  const campaigns = join(app, 'api/internal/demand-meta-campaigns');
+  await Promise.all([mkdir(api,{recursive:true}), mkdir(campaigns,{recursive:true})]);
   await Promise.all([
     writeFile(join(root, 'tsconfig.json'), JSON.stringify({
       extends: join(repo, 'tsconfig.json'),
       compilerOptions: { baseUrl: '.', paths: {
+        '@/lib/demand/meta-paused-campaign-runtime': [source + '/tests/browser/demand-monitor-fixture.ts'],
         '@/lib/demand/meta-direct-runtime': [source + '/tests/browser/demand-monitor-fixture.ts'],
         '@/*': [source + '/*'],
       } },
@@ -45,6 +47,7 @@ async function prepareFixture(root) {
       'export default function Page() { return <><MetaMonitor getToken={token} /><AcqMonitor getToken={token} /></>; }',
     ].join('\n')),
     cp(join(repo, 'app/api/internal/demand-meta/route.ts'), join(api, 'route.ts')),
+    cp(join(repo, 'app/api/internal/demand-meta-campaigns/route.ts'), join(campaigns, 'route.ts')),
   ]);
 }
 
@@ -115,6 +118,25 @@ test('DEMAND browser displays and copies validated reports and withholds invalid
     assert.match(await acq.locator('tbody tr').last().innerText(), /No rows/);
     assert.match(await acq.locator('dl.acq-settings').innerText(), /350\.00/);
     assert.match(await acq.getByRole('link', {name:'Download dated report'}).getAttribute('download'), /2025-03-09/);
+    await acq.getByRole('heading',{name:'Landing-page performance'}).waitFor();
+    assert.match(await acq.getByText(/Approved flight comparison/).innerText(), /0 differences, 0 unknown/);
+    await acq.getByText('Rehearse a campaign change',{exact:true}).click();
+    await acq.getByRole('button',{name:'Review operation'}).click();
+    const confirmation = acq.getByRole('button',{name:'Run approved simulation'});
+    await confirmation.waitFor();
+    assert.equal(await confirmation.isEnabled(), false);
+    await acq.getByRole('checkbox',{name:'Approve this simulation'}).check();
+    await confirmation.click();
+    await acq.getByText('Simulation completed with zero Meta writes.').waitFor();
+    // Native pickers may commit a valid field value without a React change event.
+    await from.evaluate(input=>{input.value='2025-03-08';});
+    const [changedWindow]=await Promise.all([
+      page.waitForResponse(response=>response.url()===`${origin}${routePath}?view=acq-v3&since=2025-03-08&until=2025-03-09`),
+      acq.getByRole('button',{name:'Read ACQ-V3'}).click(),
+    ]);
+    assert.equal(changedWindow.status(),200);
+    await acq.getByRole('link',{name:'Download dated report'}).waitFor();
+    assert.match(await acq.getByRole('link',{name:'Download dated report'}).getAttribute('download'), /2025-03-08/);
     const monitor = page.getByRole('region', { name: 'Meta Ads monitor' });
     const copy = monitor.getByRole('button', { name: 'Copy report for comparison' });
     assert.equal(await copy.count(), 0);

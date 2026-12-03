@@ -1,8 +1,12 @@
+import type { AcqReport } from "./acq-v3-report.ts";
+import { readAcqDraft, reviewAcqOperation, rehearseAcqOperation } from "./acq-operation-review.ts";
 import type {PilotScope} from './meta-pilot-ledger.ts';
 import {PilotReconciliationRequired} from './meta-pilot-ledger.ts';
 import type {createPausedCampaignService} from './meta-paused-campaign-service.ts';
 import type {createDemandCreativeReview} from './creative-review.ts';
 type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jwt:string)=>Promise<PilotScope>;
+  readAcq?: (jwt: string, since: string, until: string) => Promise<AcqReport | null>;
+  now?: () => number;
   creativeReview?:()=>ReturnType<typeof createDemandCreativeReview>|null;
   service:(scope:PilotScope,reauthorize:()=>Promise<void>)=>ReturnType<typeof createPausedCampaignService>};
 const headers={'Cache-Control':'private, no-store, max-age=0',Pragma:'no-cache',Vary:'Authorization','X-Content-Type-Options':'nosniff'};
@@ -36,6 +40,28 @@ export function createPausedCampaignHttpHandler(deps:Deps){
     try{
       if(request.method==='GET')return json(await deps.service(scope,reauthorize).readiness(),200);
       let p:Record<string,unknown>;try{p=await body(request);}catch{return json({error:'Invalid campaign form.'},400);}
+      if (p.action === 'review_acq_operation' || p.action === 'rehearse_acq_operation') {
+        const confirm = p.action === 'rehearse_acq_operation';
+        const keys = confirm ? ['action','draft','since','until','approvedDigest','expiresAt'] : ['action','draft','since','until'];
+        const draft = readAcqDraft(p.draft);
+        const day = /^\d{4}-\d{2}-\d{2}$/;
+        if (Object.keys(p).length !== keys.length || !keys.every(key => Object.hasOwn(p,key)) || !draft ||
+            typeof p.since !== 'string' || typeof p.until !== 'string' || !day.test(p.since) || !day.test(p.until) ||
+            (confirm && (typeof p.approvedDigest !== 'string' || !/^[a-f0-9]{64}$/.test(p.approvedDigest) ||
+              typeof p.expiresAt !== 'number' || !Number.isSafeInteger(p.expiresAt)))) {
+          return json({error:'The rehearsal request is invalid.'},400);
+        }
+        if (!deps.readAcq) return json({error:'Native campaign read unavailable.'},503);
+        const report = await deps.readAcq(auth.slice(7),p.since,p.until);
+        if (!report) return json({error:'Read the native report again before reviewing this operation.'},409);
+        await reauthorize();
+        try {
+          const reviewed = reviewAcqOperation(scope,report,draft,(deps.now ?? Date.now)(),confirm ? p.expiresAt as number : undefined);
+          return json(confirm ? rehearseAcqOperation(reviewed,p.approvedDigest as string) : reviewed,200);
+        } catch {
+          return json({error:'The flight differs, settings are missing, or the review changed or expired. Refresh and review again.'},409);
+        }
+      }
       if (p.action === 'review_creative') {
         const id = /^[a-zA-Z0-9][a-zA-Z0-9:_-]{7,127}$/;
         if (Object.keys(p).length !== 4 || !Object.hasOwn(p, 'draft') ||

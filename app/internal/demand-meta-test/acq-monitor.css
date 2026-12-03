@@ -14,3 +14,14 @@
 .acq-monitor th:first-child, .acq-monitor td:nth-child(2) { text-align: left; }
 .acq-monitor th:first-child { min-width: 12rem; max-width: 22rem; white-space: normal; }
 .acq-monitor small { display: block; font-weight: 400; }
+
+.acq-secondary { margin: 1rem 0; padding: .9rem 0; border-block-start: 1px solid var(--bros-stroke); }
+.acq-secondary summary { cursor: pointer; font-weight: 650; }
+.acq-secondary a { display: inline-block; margin: .3rem 1.25rem .3rem 0; }
+.acq-secondary label { display: block; margin: .75rem 0; }
+.acq-secondary select, .acq-secondary input:not([type="checkbox"]) { display: block; max-width: 100%; }
+
+.acq-originals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: 1rem; }
+.acq-originals figure { margin: .75rem 0; min-width: 0; }
+.acq-originals img { display: block; max-width: 100%; height: auto; }
+.acq-originals figcaption { padding: .4rem 0; overflow-wrap: anywhere; }
