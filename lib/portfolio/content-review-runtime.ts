@@ -6,7 +6,7 @@ import {createNeonDevMembershipLookup} from '../bci/neon-dev-membership-rows.ts'
 import {createPgReadOnlyTransaction,parseNeonDevConnection} from '../bci/neon-readonly-transaction.ts';
 import {isNeonPreviewEnabled} from '../bci/neon-preview-handler.ts';
 import {createNeonDevContentIssuanceRuntime} from '../bci/neon-content-issuance-private-runtime.ts';
-import {createContentCreativeReuseHandler,readCreativeReuseConfiguration} from './content-creative-reuse.ts';
+import {contentReviewOwnerPems,createContentCreativeReuseHandler,readCreativeReuseConfiguration} from './content-creative-reuse.ts';
 import {createContentReviewReadHandler} from './content-review-http.ts';
 import {isDemandCreativeReusePreviewEnabled} from '../demand/meta-preview-ui-gate.ts';
 import {demandMetaPilotRuntime} from '../demand/meta-direct-runtime.ts';
@@ -54,7 +54,7 @@ export const handleContentReviewRead=createContentReviewReadHandler({
     {...await demandMetaPilotRuntime.authorizeContentDemand(token),product:'content'},
   sources,
   setup:mode=>{
-    const registeredKeyIds=Object.keys(JSON.parse(process.env.BCI_NEON_DEV_CONTENT_REVIEW_PUBLIC_KEYS||'{}'));
+    const registeredKeyIds=Object.keys(JSON.parse((mode==='demand-reuse'?contentReviewOwnerPems(process.env):process.env.BCI_NEON_DEV_CONTENT_REVIEW_PUBLIC_KEYS)||'{}'));
     if(mode==='demand-reuse')return {ready:false,missing:[],registeredKeyIds,demandReuseAvailable:true};
     const missing=[
       ...(process.env.BCI_NEON_DEV_CONTENT_APPROVALS!=='enabled'?['APPROVAL_RUNTIME_NOT_ENABLED']:[]),
