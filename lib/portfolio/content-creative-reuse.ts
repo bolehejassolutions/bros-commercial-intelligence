@@ -1,4 +1,5 @@
 import { createHash, createPrivateKey, createPublicKey, sign, verify, type KeyObject } from "node:crypto";
+import { isDemandCreativeReusePreviewEnabled } from "../demand/meta-preview-ui-gate.ts";
 import { contentCreativeReuseGrantBytes, creativeReuseFields } from "./content-creative-reuse-contract.ts";
 
 type Scope = Readonly<{ principalId: string; tenantId: string }>;
@@ -63,10 +64,33 @@ function activeGrant(raw: unknown, ownerKeys: ReadonlyMap<string, KeyObject>, sc
   return { creative, proofEnvelopeId: p.proofEnvelopeId, slot: p.slot, expiresAt, logoAssetVersionId: p.logoAssetVersionId };
 }
 
+// Keep existing reviewer registrations intact. The additional public key is
+// considered only in the exact feature-gated DEMAND Preview.
+export function contentReviewOwnerPems(env: NodeJS.ProcessEnv): string | undefined {
+  const base = env.BCI_NEON_DEV_CONTENT_REVIEW_PUBLIC_KEYS;
+  const additional = env.BROS_DEMAND_PREVIEW_REVIEWER_PUBLIC_KEY;
+  if (!isDemandCreativeReusePreviewEnabled(env) || !additional) return base;
+  if (additional.length > 1024 || (base?.length ?? 0) > 8192) return invalid();
+  const previous: unknown = JSON.parse(base ?? "{}");
+  if (!previous || typeof previous !== "object" || Array.isArray(previous)) return invalid();
+  const { keyId, publicKeyPem } = exact(JSON.parse(additional), ["keyId", "publicKeyPem"]);
+  if (typeof keyId !== "string" || typeof publicKeyPem !== "string" ||
+      !publicKeyPem.startsWith("-----BEGIN PUBLIC KEY-----")) return invalid();
+  const key = createPublicKey(publicKeyPem);
+  if (key.asymmetricKeyType !== "ed25519") return invalid();
+  const fingerprint = createHash("sha256").update(key.export({ type: "spki", format: "der" })).digest("hex");
+  if (keyId !== "content-owner-" + fingerprint.slice(0, 24)) return invalid();
+  if (Object.hasOwn(previous, keyId) &&
+      !createPublicKey((previous as Record<string, string>)[keyId]).equals(key)) return invalid();
+  const combined = JSON.stringify({ ...previous, [keyId]: publicKeyPem });
+  if (combined.length > 8192) return invalid();
+  return combined;
+}
+
 export function readCreativeReuseConfiguration(env: NodeJS.ProcessEnv) {
   try {
     const grant = env.BCI_CONTENT_DEMAND_REUSE_GRANT;
-    const ownerPems = env.BCI_NEON_DEV_CONTENT_REVIEW_PUBLIC_KEYS;
+    const ownerPems = contentReviewOwnerPems(env);
     const issuerPem = env.BCI_CONTENT_DEMAND_REUSE_ISSUER_PRIVATE_KEY;
     if (!grant || grant.length > 8192 || !ownerPems || ownerPems.length > 8192 ||
         !issuerPem || issuerPem.length > 1024 || !issuerPem.startsWith("-----BEGIN PRIVATE KEY-----")) return null;
