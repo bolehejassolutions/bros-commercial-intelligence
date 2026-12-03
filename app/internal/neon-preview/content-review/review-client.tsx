@@ -8,6 +8,14 @@ import {prepareContentDemandBridgeUrl} from '@/lib/portfolio/content-demand-brid
 import DemandReuse from './demand-reuse';
 import {DEMAND_META_PREVIEW_BRANCH} from '@/lib/demand/meta-preview-ui-gate';
 type Json=Record<string,unknown>;
+type QueueState='loading'|'sign-in'|'session-unavailable'|'queue-unavailable'|'ready';
+class ReviewSessionRequired extends Error {}
+class ReviewSessionUnavailable extends Error {}
+const queueMessages:Record<Exclude<QueueState,'loading'|'ready'>,string>={
+  'sign-in':'Sesi BROS belum aktif. Log masuk dari ruang kerja BROS untuk membuka semakan.',
+  'session-unavailable':'Sesi BROS tidak dapat disahkan sekarang. Cuba semak semula.',
+  'queue-unavailable':'Sesi BROS aktif, tetapi akses kepada pek kandungan tidak dapat disahkan. Cuba semak semula.',
+};
 type Setup={ready:boolean;missing:string[];registeredKeyIds:string[];demandReuseAvailable?:boolean};
 type Pack={title:string;envelope:Json;handoff:Json;images:string[];reviewerSubject:string;setup:Setup};
 const email='rasymokh@gmail.com';
@@ -46,6 +54,8 @@ async function keyStore(mode:'read'|'write',value?:ContentReviewerKey):Promise<C
 export default function ContentReview({demandReuseOnly=false}:{demandReuseOnly?:boolean}){
   const workspace=demandReuseOnly?'/internal/demand-meta-test':'/internal/neon-preview';
   const branch=demandReuseOnly?DEMAND_META_PREVIEW_BRANCH:'feat/neon-bci-dev-ledger-20261025';
+  const [queueState,setQueueState]=useState<QueueState>('loading');
+  const [queueAttempt,setQueueAttempt]=useState(0);
   const [sources,setSources]=useState<{proofEnvelopeId:string;title:string}[]>([]);
   const [pack,setPack]=useState<Pack|null>(null),[key,setKey]=useState<ContentReviewerKey|null>(null);
   const [setup,setSetup]=useState<Setup|null>(null),[checked,setChecked]=useState<string[]>([]);
@@ -54,17 +64,34 @@ export default function ContentReview({demandReuseOnly=false}:{demandReuseOnly?:
   const [publicKeyCopyMessage,setPublicKeyCopyMessage]=useState('');
   const [activeFrame,setActiveFrame]=useState(0);
   const [audit,setAudit]=useState<{approvalId?:string;dispatchIntentId?:string;reservationId?:string}>({});
-  async function token(){if(!await requestNeonPreviewSession(auth(),email))throw Error();return requestNeonPreviewToken(auth());}
+  async function token(){
+    try{
+      if(!await requestNeonPreviewSession(auth(),email))throw new ReviewSessionRequired();
+      return await requestNeonPreviewToken(auth());
+    }catch(error){
+      if(error instanceof ReviewSessionRequired)throw error;
+      throw new ReviewSessionUnavailable();
+    }
+  }
   async function get(path:string){const jwt=await token();const r=await fetch(path,{headers:{Authorization:'Bearer '+jwt},cache:'no-store',redirect:'error'});
+    if(r.status===401)throw new ReviewSessionRequired();
     if(!r.ok||!/no-store/i.test(r.headers.get('cache-control')||''))throw Error();return r.json();}
   useEffect(()=>{
     let active=true;
+    setBusy(true);setQueueState('loading');setMessage('Menyemak sesi dan kandungan…');
     Promise.all([get('/api/internal/neon-content-review'),keyStore('read').catch(()=>null)]).then(([data,saved])=>{
-      if(!active)return;setSources(data.sources);setSetup(data.setup);setKey(saved);
+      if(!active)return;
+      if(!Array.isArray(data?.sources)||!data.setup)throw Error();
+      setSources(data.sources);setSetup(data.setup);setKey(saved);setQueueState('ready');
       setMessage(data.sources.length?'Pilih pek untuk menyemak skrip dan imej asal.':'Belum ada pek kandungan dalam skop ini.');
-    }).catch(()=>{if(active)setMessage('Log masuk ke akaun BROS anda untuk membuka kandungan.');})
+    }).catch(error=>{
+      if(!active)return;
+      const state=error instanceof ReviewSessionRequired?'sign-in':
+        error instanceof ReviewSessionUnavailable?'session-unavailable':'queue-unavailable';
+      setQueueState(state);setMessage(queueMessages[state]);
+    })
       .finally(()=>{if(active)setBusy(false);});return ()=>{active=false;};
-  },[]);
+  },[queueAttempt]);
   async function select(id:string){setBusy(true);setPack(null);setActiveFrame(0);setChecked([]);setAttempted(false);setAudit({});
     try{const data=await get('/api/internal/neon-content-review?proof='+encodeURIComponent(id));setPack(data);setSetup(data.setup);
       if(demandReuseOnly){
@@ -169,7 +196,7 @@ export default function ContentReview({demandReuseOnly=false}:{demandReuseOnly?:
         <section id="queue" aria-labelledby="queue-heading">
           <div className="queue-header">
             <div><p className="eyebrow">REVIEW QUEUE</p><h2 id="queue-heading">Pek kandungan</h2></div>
-            <span className="mini-note">{sources.length} pek tersedia</span>
+            {queueState==='ready'&&<span className="mini-note">{sources.length} pek tersedia</span>}
           </div>
           {sources.length?<nav className="queue-list" aria-label="Pilih pek kandungan">
             {sources.map(item=><button type="button" key={item.proofEnvelopeId}
@@ -177,7 +204,7 @@ export default function ContentReview({demandReuseOnly=false}:{demandReuseOnly?:
               onClick={()=>void select(item.proofEnvelopeId)} disabled={busy}>
               <span className="queue-icon" aria-hidden="true">▤</span><span>{item.title}</span>
             </button>)}
-          </nav>:<div className="queue-empty">{busy?'Memuatkan pek…':'Tiada pek dapat dipaparkan untuk sesi ini.'} <a href={workspace}>Kembali ke ruang kerja BROS</a>.</div>}
+          </nav>:<div className="queue-empty">{queueState==='loading'?'Memuatkan pek…':queueState==='ready'?'Tiada pek untuk akaun ini.':null} <a href={workspace}>{queueState==='sign-in'?'Log masuk ke ruang kerja BROS':'Kembali ke ruang kerja BROS'}</a>{(queueState==='session-unavailable'||queueState==='queue-unavailable')&&<>{' · '}<button type="button" onClick={()=>setQueueAttempt(attempt=>attempt+1)} disabled={busy}>Semak semula</button></>}</div>}
         </section>
         {pack&&<section id="preview" aria-labelledby="project-heading">
           <div className="project-head">
