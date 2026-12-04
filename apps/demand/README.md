@@ -12,7 +12,7 @@ standard Vercel Authentication on previews. Build with root dependencies:
 Without live settings the Preview only displays its logo and disabled state;
 the GET endpoint returns 404 and all write verbs return 405. No users can sign
 in before the read configuration is complete. The only data surface accepts
-the existing server-pinned ACQ-V3 campaign, requires a verified operator JWT
+the existing server-pinned ACQ-V3 and ACQ-V4 campaigns in one account, requires a verified operator JWT
 and the original active DEMAND membership, and allows only GET to Meta.
 Historical pilot/diagnostics, CONTENT, BCI evidence writers, campaign
 actions, and payment features are not routed here.
@@ -29,4 +29,4 @@ trusted origin and set these Preview variables via approved secret delivery:
 Never copy generic BCI secrets, a database admin connection, or any Meta
 write credential. Do not change the existing domain. After authorized
 sign-in, repeat the December 2 and no-data November 30 checks against
-Meta before proposing the brief, reversible domain move.
+Meta before proposing the brief, reversible domain move. For ACQ-V4 compare Dec 4 MYT against the campaign-level Meta report and verify the six pinned ads. Meta purchases are not paid orders.

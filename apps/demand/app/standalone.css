@@ -76,3 +76,11 @@
   .demand-standalone.demand-dashboard .acq-dates button {grid-column:1/-1}
   .demand-standalone.demand-dashboard .acq-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+.demand-standalone .demand-campaign-picker {
+  display:grid; gap:.3rem; min-width:0; max-width:100%; font-size:.82rem; font-weight:650; color:var(--bros-muted);
+}
+.demand-standalone.demand-studio .demand-campaign-picker select {
+  background:var(--bros-midnight); color:var(--bros-text); border-color:var(--demand-control-border); min-height:44px;
+}
+.demand-standalone .demand-campaign-picker select:focus-visible { outline:2px solid var(--demand-link); outline-offset:3px; }

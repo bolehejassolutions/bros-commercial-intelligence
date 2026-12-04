@@ -3,11 +3,12 @@ import type { InsightsTransport } from "./meta-insights-readonly.ts";
 import { diagnoseDemandMetaError } from "./meta-provider-diagnosis.mjs";
 import { demandMetaReportingDate } from "./meta-reporting-date.ts";
 
-import { ACQ_V3 } from "./acq-v3-report.ts";
-import { readAcqV3 } from "./meta-acq-v3.ts";
+import { acqScope, isAcqView } from "./acq-v3-report.ts";
+import { readAcq } from "./meta-acq-v3.ts";
 
 type Deps = Readonly<{
  acqV3?: boolean;
+ acqV4?: boolean;
  enabled:()=>boolean;
  accountId:string; campaignId:string; adsetId?:string; adId?:string; apiVersion:string;
  authorize:(jwt:string)=>Promise<{tenantId:string;principalId:string}>;
@@ -32,8 +33,10 @@ export function createDemandOperatorStatusHandler(deps:Deps) {
      ["x-tenant-id","x-user-id","x-role","x-admin","x-meta-token","x-account-id"].some(x=>request.headers.has(x)))return reply(400,{error:"INVALID_REQUEST"});
   let url:URL;
   try{url=new URL(request.url);}catch{return reply(400,{error:"INVALID_REQUEST"});}
-  const acq = url.pathname === "/api/internal/demand-meta" && url.searchParams.get("view") === "acq-v3";
-  if (acq && !deps.acqV3) return reply(404, {error:"DEMAND_STATUS_DISABLED"});
+  const view = url.searchParams.get("view");
+  const acq = url.pathname === "/api/internal/demand-meta" && isAcqView(view) ? view : null;
+  if ((acq === "acq-v3" && !deps.acqV3) || (acq === "acq-v4" && !deps.acqV4))
+    return reply(404, {error:"DEMAND_STATUS_DISABLED"});
   const statusView = url.pathname === "/api/internal/demand-meta" &&
     url.searchParams.getAll("view").length === 1 && (url.searchParams.get("view") === "status" || acq);
   if ((!statusView && url.pathname !== "/api/internal/demand-meta-status") ||
@@ -62,7 +65,7 @@ export function createDemandOperatorStatusHandler(deps:Deps) {
    const resolveScope=async():Promise<VerifiedDemandScope>=>{
     if(++scopeChecks>1)revalidationAttempted=true;
     const scope=await deps.authorize(auth.slice(7));
-    if (acq ? deps.accountId !== ACQ_V3.account || !/^v[1-9]\d?\.\d+$/.test(deps.apiVersion) : !validScope) {
+    if (acq ? deps.accountId !== acqScope(acq).account || !/^v[1-9]\d?\.\d+$/.test(deps.apiVersion) : !validScope) {
      invalidScope = true;
      throw Error("INVALID_SERVER_SCOPE");
     }
@@ -107,7 +110,7 @@ export function createDemandOperatorStatusHandler(deps:Deps) {
      providerAuthorizationIndependentlyAttested:false, executionAllowed:false};
    if (acq) {
      const result = await withVerifiedDemandRead(deps.accountId, resolveScope, readToken, deps.now,
-       token => readAcqV3({accountId:deps.accountId, apiVersion:deps.apiVersion, since:since!, until:until!}, token, transport));
+       token => readAcq({accountId:deps.accountId, apiVersion:deps.apiVersion, since:since!, until:until!}, token, transport, acq));
      const {tenantId: _tenant, accountId: _account, ...projection} = result;
      return reply(200, {...projection, ...attestation});
    }

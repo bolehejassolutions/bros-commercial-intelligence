@@ -1,12 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { parseAcqReport, type AcqMetrics, type AcqObject, type AcqReport } from "@/lib/demand/acq-v3-report";
+import { parseAcqReport, type AcqMetrics, type AcqObject, type AcqReport, type AcqView } from "@/lib/demand/acq-v3-report";
 import { demandMetaReportingDate } from "@/lib/demand/meta-reporting-date";
 import { dashboardAttention, validAcqWindow } from "@/lib/demand/acq-dashboard";
 import { providerMessages } from "@/lib/demand/provider-messages";
 import { acquisitionAnalytics, attributionHandoff, landingFunnel, reviewAcqFlight } from "@/lib/demand/acq-v3-review";
 import "./acq-monitor.css";
+
+const defaultAcqDay = (view: AcqView) => {
+  const now = new Date();
+  const yesterday = demandMetaReportingDate(new Date(now.getTime() - 86400000));
+  return view === "acq-v4" && yesterday < "2026-12-04" ? demandMetaReportingDate(now) : yesterday;
+};
 
 const cash = new Intl.NumberFormat("en-MY", {style: "currency", currency: "MYR"});
 const quantity = new Intl.NumberFormat("en-MY", {maximumFractionDigits: 2});
@@ -45,10 +51,11 @@ function DeliveryDetails({dashboard, children}: {dashboard: boolean; children: R
   return dashboard ? <details className="acq-secondary"><summary>Delivery details and reconciliation</summary>{children}</details> : <>{children}</>;
 }
 
-export default function AcqMonitor({getToken, dashboard = false, standalone = false, renderChangeReview}: {getToken: () => Promise<string>; dashboard?: boolean; standalone?: boolean; renderChangeReview?: (report: AcqReport) => ReactNode}) {
-  const lastDay = () => demandMetaReportingDate(new Date(Date.now() - 86400000));
-  const [since, setSince] = useState(lastDay);
-  const [until, setUntil] = useState(lastDay);
+export default function AcqMonitor({getToken, dashboard = false, standalone = false, view = "acq-v3", renderChangeReview}: {getToken: () => Promise<string>; dashboard?: boolean; standalone?: boolean; view?: AcqView; renderChangeReview?: (report: AcqReport) => ReactNode}) {
+  const title = view === "acq-v4" ? "ACQ-V4" : "ACQ-V3";
+  const firstDay = () => defaultAcqDay(view);
+  const [since, setSince] = useState(firstDay);
+  const [until, setUntil] = useState(firstDay);
   const [report, setReport] = useState<AcqReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -66,10 +73,10 @@ export default function AcqMonitor({getToken, dashboard = false, standalone = fa
     }
     requestRunning.current = true;
     setBusy(true);
-    setMessage("Reading ACQ-V3 from Meta…");
+    setMessage("Reading " + title + " from Meta…");
     try {
       const token = await getToken();
-      const query = new URLSearchParams({view: "acq-v3", since:from, until:through});
+      const query = new URLSearchParams({view, since:from, until:through});
       const result = await fetch("/api/internal/demand-meta?" + query, {method: "GET", cache: "no-store", redirect: "error",
         headers: {Authorization: "Bearer " + token}});
       if (!result.headers.get("cache-control")?.includes("no-store") ||
@@ -79,20 +86,20 @@ export default function AcqMonitor({getToken, dashboard = false, standalone = fa
         const description = typeof data?.error === "string" && Object.hasOwn(providerMessages, data.error) ? providerMessages[data.error] : "The report is unavailable.";
         setMessage(description + " (HTTP " + result.status + ")"); return;
       }
-      const snapshot = parseAcqReport(data, from, through);
+      const snapshot = parseAcqReport(data, from, through, view);
       if (!snapshot) { setMessage("The response did not match the campaign, objects or reporting window."); return; }
       setReport(snapshot);
       setMessage("");
     } catch { setMessage("Could not complete the signed-in read. Check your session and try again."); }
     finally { requestRunning.current = false; setBusy(false); }
-  }, [getToken, standalone, today]);
+  }, [getToken, standalone, title, today, view]);
 
   useEffect(() => {
     if (!standalone || autoLoaded.current) return;
     autoLoaded.current = true;
-    const yesterday = demandMetaReportingDate(new Date(Date.now() - 86400000));
-    void readReport(yesterday, yesterday);
-  }, [standalone, readReport]);
+    const start = defaultAcqDay(view);
+    void readReport(start, start);
+  }, [standalone, readReport, view]);
 
   function refresh(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -102,14 +109,14 @@ export default function AcqMonitor({getToken, dashboard = false, standalone = fa
 
   const campaign = report?.objects[1], adset = report?.objects[2];
   const funnel = campaign ? landingFunnel(campaign) : null;
-  const checks = report ? reviewAcqFlight(report) : [];
+  const checks = report?.view === "acq-v3" ? reviewAcqFlight(report) : [];
   const differences = checks.filter(check => check.state === "Differs").length;
   const unknown = checks.filter(check => check.state === "Unknown").length;
   const attention = campaign && <aside className="demand-dashboard-attention" aria-labelledby="demand-attention-heading">
     <h3 id="demand-attention-heading">What needs attention</h3><p>{dashboardAttention(campaign.insights)}</p>
   </aside>;
   return <section id="demand-monitor" className="demand-toolkit acq-monitor" aria-labelledby="acq-heading">
-    <h2 id="acq-heading" className="demand-tools-title">{dashboard ? "BROS SELL · ACQ-V3" : "ACQ-V3 campaign monitor"}</h2>
+    <h2 id="acq-heading" className="demand-tools-title">{dashboard ? "BROS SELL · " + title : title + " campaign monitor"}</h2>
     {dashboard && <p className="luminous-note acq-intro">{standalone ? "Meta reporting · Malaysia time · Up to 31 days" : "ACQ-V3 is the only campaign connected in this preview. Select a range of up to 31 days in Malaysia time."}</p>}
     <form className="acq-dates" onSubmit={refresh}>
       <label>From (MYT)<input type="date" name="since" required value={since} max={today} disabled={!interactive || busy}
@@ -123,7 +130,7 @@ export default function AcqMonitor({getToken, dashboard = false, standalone = fa
     {report && campaign && adset && <>
       {standalone && <p className="acq-date-context">Showing {report.since} to {report.until} MYT · {delivery(campaign)}{report.until === today ? " · Today is still in progress" : ""}</p>}
       {dashboard && standalone && attention}
-      <h3>{dashboard ? "Campaign snapshot" : campaign.name ?? "ACQ-V3"}</h3>
+      <h3>{dashboard ? "Campaign snapshot" : campaign.name ?? title}</h3>
       {!standalone && <p>{delivery(campaign)} · {report.since} to {report.until} MYT{report.until === today ? " · Today is still in progress" : ""}</p>}
       <dl className="acq-metrics">{(dashboard ? dashboardMeasures : measures).map(([key, label]) =>
         <div key={key}><dt>{label}</dt><dd>{metric(key, campaign.insights[key])}</dd></div>)}</dl>
@@ -138,13 +145,13 @@ export default function AcqMonitor({getToken, dashboard = false, standalone = fa
       </dl>}
       {!dashboard && <p>{followUp(campaign)}</p>}
       <DeliveryDetails dashboard={dashboard}>
-      <details className="acq-secondary"><summary>Reconcile with GA4 and BCI</summary>
+      {report.view === "acq-v3" && <details className="acq-secondary"><summary>Reconcile with GA4 and BCI</summary>
         <p>In BROS SELL Website, select {report.since} through {report.until} and filter Session campaign to <code>{acquisitionAnalytics.campaign}</code> and Session medium to <code>{acquisitionAnalytics.medium}</code>.</p>
         <p>BCI needs a consented checkout reference matched to a paid HitPay order. A settlement also needs its payout reference. Payment and settlement are unverified for this report.</p>
         <a href={acquisitionAnalytics.url} target="_blank" rel="noreferrer">Open BROS SELL Analytics</a>
         <a download={"BCI-ACQ-V3-" + report.since + "-" + report.until + ".json"}
           href={"data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(attributionHandoff(report),null,2))}>Download BCI reconciliation handoff</a>
-      </details>
+      </details>}
       <h3>Current delivery settings</h3>
       <dl className="acq-settings">
         {[campaign, adset].map(row => row.settings && <div key={row.id}>
@@ -154,10 +161,10 @@ export default function AcqMonitor({getToken, dashboard = false, standalone = fa
         <div><dt>Ad set targeting</dt><dd>Countries {adset.settings?.countries?.join(", ") || "Unknown"} · Ages {adset.settings?.ageMin ?? "Unknown"}–{adset.settings?.ageMax ?? "Unknown"}</dd>
         <dt>Conversion event and dataset</dt><dd>{adset.settings?.event ?? "Unknown"} · {adset.settings?.dataset ?? "Unknown"}</dd></div>
       </dl>
-      <details className="acq-secondary"><summary>Approved flight comparison · {differences} differences, {unknown} unknown</summary>
+      {report.view === "acq-v3" && <details className="acq-secondary"><summary>Approved flight comparison · {differences} differences, {unknown} unknown</summary>
         <dl className="acq-settings">{checks.map(check=><div key={check.label}><dt>{check.label} · {check.state}</dt>
           <dd>{check.observed ?? "Unknown"}{check.state !== "Matches" && " · Approved " + check.expected}</dd></div>)}</dl>
-      </details>
+      </details>}
       <h3>Account, campaign, ad set and ads</h3>
       <div className="acq-scroll" tabIndex={0} aria-label="Delivery and performance by object">
         <table><caption>Each row is a separate Meta aggregation.</caption>
@@ -172,7 +179,7 @@ export default function AcqMonitor({getToken, dashboard = false, standalone = fa
       </div>
       <p className="luminous-note">Meta Graph API {report.apiVersion} · Collected {time(report.collectedAt)}.
         {" "}CPA uses spend divided by reported purchases{campaign.insights.purchaseAction ? " (" + campaign.insights.purchaseAction + ")" : ""}. Merchant settlement requires separate evidence.</p>
-      <a download={"ACQ-V3-" + report.since + "-" + report.until + ".json"}
+      <a download={title + "-" + report.since + "-" + report.until + ".json"}
         href={"data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(report,null,2))}>Download dated report</a>
       </DeliveryDetails>
       {!dashboard && renderChangeReview?.(report)}

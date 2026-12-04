@@ -1,4 +1,4 @@
-import { ACQ_V3, acqObjects, type AcqInsights, type AcqKind, type AcqObject, type AcqSettings } from "./acq-v3-report.ts";
+import { acqObjectsFor, acqScope, type AcqView, type AcqInsights, type AcqKind, type AcqObject, type AcqSettings } from "./acq-v3-report.ts";
 import { readCampaignActionCounts, projectCampaignPurchases } from "./meta-insights-funnel.ts";
 import { isDemandMetaStatus } from "./meta-status-codes.ts";
 import { parseMetaSpend } from "./meta-insights-readonly.ts";
@@ -44,15 +44,15 @@ function observeSettings(body: Json): AcqSettings {
     dataset, event: text(promoted?.custom_event_type) };
 }
 
-function checkParents(row: Json, kind: AcqKind) {
-  if (row.account_id !== ACQ_V3.account.slice(4) ||
-      ((kind === "adset" || kind === "ad") && row.campaign_id !== ACQ_V3.campaign) ||
-      (kind === "ad" && row.adset_id !== ACQ_V3.adset)) return invalid();
+function checkParents(row: Json, kind: AcqKind, scope: ReturnType<typeof acqScope>) {
+  if (row.account_id !== scope.account.slice(4) ||
+      ((kind === "adset" || kind === "ad") && row.campaign_id !== scope.campaign) ||
+      (kind === "ad" && row.adset_id !== scope.adset)) return invalid();
 }
 
-function observeObject(row: Json, kind: AcqKind, id: string) {
+function observeObject(row: Json, kind: AcqKind, id: string, scope: ReturnType<typeof acqScope>) {
   if (row.id !== id) return invalid();
-  checkParents(row, kind);
+  checkParents(row, kind, scope);
   if (kind === "account") {
     const status = count(row.account_status);
     if (row.currency !== "MYR" || row.timezone_name !== "Asia/Kuala_Lumpur" || status === null || status < 1) return invalid();
@@ -63,7 +63,7 @@ function observeObject(row: Json, kind: AcqKind, id: string) {
     settings: kind === "ad" ? null : observeSettings(row) };
 }
 
-function observeInsights(body: Json, q: Query, id: string, kind: AcqKind): AcqInsights {
+function observeInsights(body: Json, q: Query, id: string, kind: AcqKind, scope: ReturnType<typeof acqScope>): AcqInsights {
   if (!Array.isArray(body.data) || body.data.length > 1 ||
       (body.paging !== undefined && (!record(body.paging) || Object.keys(body.paging).some(k => k !== "cursors")))) return invalid();
   const row = body.data[0];
@@ -72,7 +72,7 @@ function observeInsights(body: Json, q: Query, id: string, kind: AcqKind): AcqIn
     conflictingPurchases: false, linkClicks: null, landingPageViews: null };
   if (!record(row) || row.account_currency !== "MYR" || row.date_start !== q.since || row.date_stop !== q.until ||
       (kind !== "account" && row[kind + "_id"] !== id)) return invalid();
-  checkParents(row, kind);
+  checkParents(row, kind, scope);
   const spend = row.spend == null ? null : parseMetaSpend(row.spend);
   const impressions = count(row.impressions), clicks = count(row.clicks);
   const actions = readCampaignActionCounts(row.actions ?? undefined);
@@ -97,8 +97,9 @@ const insightFields = "account_id,account_currency,date_start,date_stop,spend,im
 const parents: Record<AcqKind, string> = {account: "", campaign: ",campaign_id", adset: ",campaign_id,adset_id", ad: ",campaign_id,adset_id,ad_id"};
 
 /** All inputs except dates originate on the server. Configuration amounts are in sen, Insights spend in MYR. */
-export async function readAcqV3(q: Query, token: string, transport: MetaStatusTransport) {
-  if (q.accountId !== ACQ_V3.account || !/^v[1-9]\d?\.\d+$/.test(q.apiVersion)) return invalid();
+export async function readAcq(q: Query, token: string, transport: MetaStatusTransport, view: AcqView) {
+  const scope = acqScope(view), acqObjects = acqObjectsFor(view);
+  if (q.accountId !== scope.account || !/^v[1-9]\d?\.\d+$/.test(q.apiVersion)) return invalid();
   const origin = "https://graph.facebook.com/" + q.apiVersion + "/";
   async function get(path: string, params: Record<string, string>): Promise<Json> {
     const response = await transport(origin + path + "?" + new URLSearchParams(params), {
@@ -110,16 +111,24 @@ export async function readAcqV3(q: Query, token: string, transport: MetaStatusTr
     return body;
   }
   async function readObject({id, kind}: (typeof acqObjects)[number]): Promise<AcqObject> {
-    const current = observeObject(await get(id, {fields: configFields[kind]}), kind, id);
+    const current = observeObject(await get(id, {fields: configFields[kind]}), kind, id, scope);
     const response = await get(id + "/insights", {fields: insightFields + parents[kind], level: kind,
       time_range: JSON.stringify({since: q.since, until: q.until}), limit: "2"});
-    return {kind, id, ...current, insights: observeInsights(response, q, id, kind)};
+    return {kind, id, ...current, insights: observeInsights(response, q, id, kind, scope)};
   }
   // Verify the account, then the campaign hierarchy. Up to three concurrent reads, always in fixed order.
   const account = await readObject(acqObjects[0]);
   const campaign = await readObject(acqObjects[1]);
   const adset = await readObject(acqObjects[2]);
-  const ads = await Promise.all(acqObjects.slice(3).map(readObject));
-  return {view: "acq-v3" as const, currency: "MYR" as const, timezone: "Asia/Kuala_Lumpur" as const,
+  const ads: AcqObject[] = [];
+  for (let i = 3; i < acqObjects.length; i += 3) {
+    ads.push(...await Promise.all(acqObjects.slice(i, i + 3).map(readObject)));
+  }
+  return {view, currency: "MYR" as const, timezone: "Asia/Kuala_Lumpur" as const,
     since: q.since, until: q.until, apiVersion: q.apiVersion, objects: [account, campaign, adset, ...ads]};
+}
+
+/** Backward-compatible V3 entry point for existing BCI callers. */
+export function readAcqV3(q: Query, token: string, transport: MetaStatusTransport) {
+  return readAcq({...q}, token, transport, "acq-v3");
 }

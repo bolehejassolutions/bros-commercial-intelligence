@@ -1,4 +1,4 @@
-/** Owner-approved read scope. The browser can select dates, never an account or object ID. */
+/** Approved campaign scopes. The browser may select a named view, never an account or object ID. */
 export const ACQ_V3 = {
   account: "act_1997776120879476",
   campaign: "120251707764480697",
@@ -6,11 +6,29 @@ export const ACQ_V3 = {
   ads: ["120251708400240697", "120251708401650697", "120251708403380697"],
 } as const;
 
+export const ACQ_V4 = {
+  account: ACQ_V3.account,
+  campaign: "120251783002840697",
+  adset: "120251783003260697",
+  ads: ["120251783005310697", "120251783614240697", "120251785087130697",
+    "120251785093950697", "120251785138740697", "120251785098410697"],
+} as const;
+export type AcqView = "acq-v3" | "acq-v4";
+export const isAcqView = (value: unknown): value is AcqView => value === "acq-v3" || value === "acq-v4";
+export const acqScope = (view: AcqView) => view === "acq-v4" ? ACQ_V4 : ACQ_V3;
+
 export const acqObjects = [
   {kind: "account", id: ACQ_V3.account}, {kind: "campaign", id: ACQ_V3.campaign},
   {kind: "adset", id: ACQ_V3.adset}, ...ACQ_V3.ads.map(id => ({kind: "ad" as const, id})),
 ] as const;
 export type AcqKind = (typeof acqObjects)[number]["kind"];
+export function acqObjectsFor(view: AcqView): readonly {kind: AcqKind; id: string}[] {
+  if (view === "acq-v3") return acqObjects;
+  return [
+    {kind:"account", id:ACQ_V4.account}, {kind:"campaign", id:ACQ_V4.campaign},
+    {kind:"adset", id:ACQ_V4.adset}, ...ACQ_V4.ads.map(id => ({kind:"ad" as const,id})),
+  ];
+}
 
 export const metricKeys = ["spend", "impressions", "reach", "clicks", "ctr", "cpc", "cpm",
   "purchases", "cpa", "linkClicks", "landingPageViews"] as const;
@@ -31,7 +49,7 @@ export type AcqObject = {
   settings: AcqSettings | null; insights: AcqInsights;
 };
 export type AcqReport = {
-  source: "META_GRAPH_API_UNATTESTED"; view: "acq-v3"; apiVersion: string;
+  source: "META_GRAPH_API_UNATTESTED"; view: AcqView; apiVersion: string;
   since: string; until: string; currency: "MYR"; timezone: "Asia/Kuala_Lumpur";
   observedAt: string; collectedAt: string; objects: AcqObject[];
   executionAllowed: false; verifiedPaidOrders: null; providerAuthorizationIndependentlyAttested: false;
@@ -65,15 +83,16 @@ function validInsights(x: unknown) {
   return x.cpa === expectedCpa;
 }
 
-export function parseAcqReport(x: unknown, since: string, until: string): AcqReport | null {
-  if (!record(x) || x.source !== "META_GRAPH_API_UNATTESTED" || x.view !== "acq-v3" ||
+export function parseAcqReport(x: unknown, since: string, until: string, view: AcqView = "acq-v3"): AcqReport | null {
+  const expected = acqObjectsFor(view);
+  if (!record(x) || x.source !== "META_GRAPH_API_UNATTESTED" || x.view !== view ||
       x.since !== since || x.until !== until || x.currency !== "MYR" || x.timezone !== "Asia/Kuala_Lumpur" ||
       x.executionAllowed !== false || x.verifiedPaidOrders !== null || x.providerAuthorizationIndependentlyAttested !== false ||
       typeof x.apiVersion !== "string" || !/^v[1-9]\d?\.\d+$/.test(x.apiVersion) ||
       !dateTime(x.observedAt) || !dateTime(x.collectedAt) || x.collectedAt < x.observedAt ||
-      !Array.isArray(x.objects) || x.objects.length !== acqObjects.length) return null;
+      !Array.isArray(x.objects) || x.objects.length !== expected.length) return null;
   for (const [i, row] of x.objects.entries()) {
-    if (!record(row) || row.kind !== acqObjects[i].kind || row.id !== acqObjects[i].id ||
+    if (!record(row) || row.kind !== expected[i].kind || row.id !== expected[i].id ||
         !nullableText(row.name) || !nullableText(row.status) || !nullableText(row.effectiveStatus) ||
         !validInsights(row.insights) || ((row.kind === "campaign" || row.kind === "adset") ? !validSettings(row.settings) : row.settings !== null)) return null;
   }

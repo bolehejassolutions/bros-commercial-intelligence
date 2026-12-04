@@ -1,6 +1,6 @@
 import "server-only";
 import { Pool } from "pg";
-import { ACQ_V3 } from "@/lib/demand/acq-v3-report.ts";
+import { ACQ_V3, isAcqView } from "@/lib/demand/acq-v3-report.ts";
 import { createDemandOperatorStatusHandler } from "@/lib/demand/meta-operator-http.ts";
 import { createNeonAuthPrincipalVerifier } from "@/lib/bci/neon-auth-principal.ts";
 import { createNeonDevMembershipLookup } from "@/lib/bci/neon-dev-membership-rows.ts";
@@ -56,7 +56,7 @@ async function safeGraphBody(response: Response) {
 }
 
 const report = createDemandOperatorStatusHandler({
-  acqV3: true, enabled: () => standaloneReadEnabled(process.env, process.env.DEMAND_STANDALONE_HOST ?? null),
+  acqV3: true, acqV4: true, enabled: () => standaloneReadEnabled(process.env, process.env.DEMAND_STANDALONE_HOST ?? null),
   accountId: ACQ_V3.account, campaignId: ACQ_V3.campaign,
   apiVersion: process.env.BROS_DEMAND_META_API_VERSION ?? "v26.0",
   authorize, readToken: () => process.env.BROS_DEMAND_META_ADS_READ_TOKEN ?? null,
@@ -75,7 +75,7 @@ export async function standaloneReport(request: Request) {
   const url = new URL(request.url);
   if (!standaloneReadEnabled(process.env, url.hostname)) return reject(404, "DEMAND_STATUS_DISABLED");
   // The shared handler also supports a legacy status view. This app deliberately does not expose it.
-  if (url.searchParams.get("view") !== "acq-v3" || url.searchParams.getAll("view").length !== 1)
+  if (!isAcqView(url.searchParams.get("view")) || url.searchParams.getAll("view").length !== 1)
     return reject(404, "DEMAND_STATUS_DISABLED");
   return report(request);
 }
