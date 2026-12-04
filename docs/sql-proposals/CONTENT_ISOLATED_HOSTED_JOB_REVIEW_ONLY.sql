@@ -121,7 +121,7 @@ GRANT SELECT (id,tenant_id,campaign_id,requested_by,idempotency_key,status,attem
  ON content_dev.generation_jobs TO content_dev_job_writer_v2,content_dev_job_plan_worker_v1;
 GRANT SELECT (id,tenant_id,campaign_id,requested_by,status,attempts,error_code,created_at,claimed_at,completed_at)
  ON content_dev.generation_jobs TO content_dev_reader_v2;
-GRANT SELECT (claimed_at) ON content_dev.generation_jobs TO content_dev_job_plan_worker_v1;
+GRANT SELECT (claimed_at,completed_at) ON content_dev.generation_jobs TO content_dev_job_plan_worker_v1;
 -- Match the named INSERT column list in enqueueContentJob. No table-level INSERT.
 GRANT INSERT (tenant_id,campaign_id,requested_by,idempotency_key,status,attempts)
  ON content_dev.generation_jobs TO content_dev_job_writer_v2;
@@ -222,6 +222,7 @@ CREATE POLICY content_hosted_plan_item_insert_v1 ON content_dev.content_items
     WHERE j.id::text=content_items.body->'provenance'->>'job_id'
       AND j.tenant_id=content_items.tenant_id AND j.campaign_id=content_items.campaign_id AND j.status='completed'
       AND j.requested_by=NULLIF(current_setting('bci.principal_id',true),'')::uuid
+      AND j.attempts>0 AND j.completed_at=pg_catalog.transaction_timestamp()
       AND j.attempts::text=content_items.body->'provenance'->>'attempt'));
 CREATE POLICY content_hosted_plan_scene_read_v1 ON content_dev.scenes
  FOR SELECT TO content_dev_job_plan_worker_v1
@@ -229,15 +230,19 @@ CREATE POLICY content_hosted_plan_scene_read_v1 ON content_dev.scenes
    AND i.tenant_id=scenes.tenant_id AND i.type='video_scenes'));
 CREATE POLICY content_hosted_plan_scene_insert_v1 ON content_dev.scenes
  FOR INSERT TO content_dev_job_plan_worker_v1
- WITH CHECK (EXISTS (SELECT 1 FROM content_dev.content_items i WHERE i.id=scenes.content_item_id
-   AND i.tenant_id=scenes.tenant_id AND i.type='video_scenes'
-   AND i.body->'provenance'->>'job_id'=current_setting('content.plan_job_id',true)));
+ WITH CHECK (EXISTS (SELECT 1 FROM content_dev.content_items i
+ JOIN content_dev.generation_jobs j ON j.tenant_id=i.tenant_id AND j.campaign_id=i.campaign_id
+   AND j.id::text=i.body->'provenance'->>'job_id'
+ WHERE i.id=scenes.content_item_id AND i.tenant_id=scenes.tenant_id AND i.type='video_scenes'
+   AND j.id::text=current_setting('content.plan_job_id',true)
+   AND j.requested_by=NULLIF(current_setting('bci.principal_id',true),'')::uuid
+   AND j.status='completed' AND j.attempts>0
+   AND j.attempts::text=i.body->'provenance'->>'attempt'
+   AND j.completed_at=pg_catalog.transaction_timestamp()));
 -- Add inside the candidate transaction, before its postflight.
 -- The restricted worker completes the job row before updating the campaign
 -- outputs in the same transaction. A separate invoker query avoids a recursive
 -- UPDATE policy -> job SELECT policy -> campaign SELECT policy graph.
-GRANT SELECT (completed_at)
- ON content_dev.generation_jobs TO content_dev_job_plan_worker_v1;
 CREATE FUNCTION content_dev.enforce_hosted_plan_campaign_job_v1()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER
