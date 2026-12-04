@@ -378,7 +378,7 @@ export default function DemandMetaTestClient({ creativeReuseAvailable, dashboard
     <main className="bros-luminous demand-studio demand-dashboard">
       <div className="demand-dashboard-wrap">
         <header className="demand-dashboard-header">
-          <span className="luminous-eyebrow">BROS DEMAND</span>
+          <img className="demand-approved-wordmark" src="/brands/bros-demand-stacked-chrome.webp" alt="BROS DEMAND" width={520} height={260} fetchPriority="high" />
           <span className="luminous-product-pill">PRIVATE PREVIEW · READ-ONLY</span>
         </header>
         <h1>Campaign overview</h1>
@@ -405,7 +405,8 @@ export default function DemandMetaTestClient({ creativeReuseAvailable, dashboard
     <main className="auth-shell neon-preview-shell bros-luminous demand-studio">
       <section className="auth-card" aria-labelledby="demand-test-heading">
         <div className="demand-hero">
-          <span className="luminous-product-pill">BROS DEMAND · PRIVATE PREVIEW</span>
+          <img className="demand-approved-wordmark" src="/brands/bros-demand-stacked-chrome.webp" alt="BROS DEMAND" width={520} height={260} fetchPriority="high" />
+          <span className="luminous-product-pill">PRIVATE PREVIEW</span>
           <h1 id="demand-test-heading">Meta campaign monitor</h1>
           <p className="demand-lede">Review ACQ-V3 delivery, budget and performance in your Meta ad account.</p>
           <nav className="luminous-nav" aria-label="DEMAND workspace sections">

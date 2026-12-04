@@ -123,3 +123,6 @@
 @media(prefers-reduced-motion:reduce){
  .bros-luminous *{scroll-behavior:auto!important;animation:none!important;transition:none!important}
 }
+
+.bros-luminous.demand-studio .demand-approved-wordmark { display: block; width: clamp(142px, 22vw, 194px); height: auto; object-fit: contain; }
+.bros-luminous.demand-studio .demand-hero .demand-approved-wordmark { margin-bottom: .6rem; }
