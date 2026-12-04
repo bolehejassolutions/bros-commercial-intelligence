@@ -2,6 +2,7 @@
   "git": {
     "deploymentEnabled": {
       "work/demand-standalone-readonly-20261204": false,
+      "work/demand-custom-domain-release-20261204": false,
       "work/demand-campaign-insights-20261113": false,
       "work/demand-monitor-response-validation-20261113": false,
       "work/bci-content-creative-reuse-155": false,
