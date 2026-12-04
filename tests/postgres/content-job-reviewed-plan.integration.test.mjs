@@ -159,7 +159,7 @@ test('only the current attempt can attach reviewed output after a lease is recov
 
 test('hosted DEV worker validates its target and reviewed packet, then commits once with the restricted login', async t => {
  const draft=await selectedDraft();
- const host='ep-fancy-queen-b30g0cjn.c-4.ap-southeast-1.aws.neon.tech';
+ const host='ep-snowy-mud-bi38acsz.c-5.ap-southeast-1.aws.neon.tech';
  const role='content_dev_job_plan_worker_v1';
  const url='postgresql://'+role+':fixture@'+host+'/bros_intelligence_dev?sslmode=verify-full';
  const env={CONTENT_HOSTED_DEV_WORKER_ENABLED:'true',CONTENT_HOSTED_DEV_PLAN_DATABASE_URL:url};
@@ -182,7 +182,7 @@ test('hosted DEV worker validates its target and reviewed packet, then commits o
  for (const overrides of [
   {CONTENT_HOSTED_DEV_WORKER_ENABLED:''},{VERCEL_ENV:'production'},
   {CONTENT_HOSTED_DEV_PLAN_DATABASE_URL:undefined,CONTENT_JOB_PLAN_DB_URL:url},
-  ...[url.replace(host,'127.0.0.1'),url.replace(host,'other.neon.tech'),url.replace(role,'postgres'),
+  ...[url.replace(host,'127.0.0.1'),url.replace(host,'other.neon.tech'),url.replace(host,'ep-fancy-queen-b30g0cjn.c-4.ap-southeast-1.aws.neon.tech'),url.replace(role,'postgres'),
       url.replace('bros_intelligence_dev','production'),url.replace('verify-full','disable'),
       url+'&options=extra'].map(value=>({CONTENT_HOSTED_DEV_PLAN_DATABASE_URL:value})),
  ]) {
@@ -215,4 +215,40 @@ test('hosted DEV worker validates its target and reviewed packet, then commits o
   publish_plan:plan.publish_plan,scenes:plan.scenes.length});
  assert.equal(await countItems(draft),plan.scripts.length+plan.visuals.length+1);
  assert.deepEqual(await credits(),before);
+});
+
+test('exact review SQL denies premature and wrong-campaign writes without exposing readback tokens',
+ {skip:process.env.CONTENT_PG_EXACT_CANDIDATE!=='1'}, async()=>{
+ const draft=await selectedDraft();
+ const wrongId=randomUUID();
+ await admin.query(`INSERT INTO content_dev.campaigns(id,tenant_id,workspace_id,owner_principal_id,
+  product_service,audience,duration_days) VALUES($1,$2,$3,$4,'Other synthetic draft','Internal',7)`,
+  [wrongId,draft.tenantId,draft.workspaceId,draft.userId]);
+ const c=await planPool.connect();
+ try {
+  const scope=async()=>{
+   await c.query('BEGIN');
+   await c.query("SELECT set_config('content.tenant_id',$1,true),set_config('bci.principal_id',$2,true),set_config('content.plan_job_id',$3,true)",
+    [draft.tenantId,draft.userId,draft.jobId]);
+  };
+  const wrongWrite=id=>c.query("UPDATE content_dev.campaigns SET strategy='{}' WHERE id=$1",[id]);
+  const denied={code:'42501',message:'CONTENT campaign output requires its completed reviewed job in this transaction'};
+  await scope();
+  await assert.rejects(wrongWrite(draft.campaignId),denied);
+  await c.query('ROLLBACK');
+  await scope();
+  assert.equal((await c.query("UPDATE content_dev.generation_jobs SET status='running',attempts=1,claimed_at=now() WHERE id=$1",[draft.jobId])).rowCount,1);
+  assert.equal((await c.query("UPDATE content_dev.generation_jobs SET status='completed',completed_at=now() WHERE id=$1",[draft.jobId])).rowCount,1);
+  await assert.rejects(wrongWrite(wrongId),denied);
+  await c.query('ROLLBACK');
+ } finally {
+  try {await c.query('ROLLBACK');} finally {c.release();}
+ }
+ await assert.rejects(readPool.query('SELECT idempotency_key FROM content_dev.generation_jobs'),{code:'42501'});
+ assert.deepEqual((await admin.query('SELECT status,attempts FROM content_dev.generation_jobs WHERE id=$1',[draft.jobId])).rows,
+  [{status:'queued',attempts:0}]);
+ const result=await processJob(draft);
+ assert.equal(result.state,'completed');
+ assert.equal((await history(draft.principal,draft.workspaceId,draft.campaignId))[0].status,'completed');
+ assert.deepEqual((await admin.query('SELECT strategy FROM content_dev.campaigns WHERE id=$1',[wrongId])).rows,[{strategy:null}]);
 });
