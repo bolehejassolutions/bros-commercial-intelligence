@@ -110,6 +110,31 @@ export function readCreativeReuseConfiguration(env: NodeJS.ProcessEnv) {
   } catch { return null; }
 }
 
+/** Same-process receipt check for the browser's read-only Preview. Verify the
+ * owner signature and enrolled issuer binding, not a caller's claimed status. */
+export async function verifyConfiguredCreativeOriginal(input: Readonly<{
+  env: NodeJS.ProcessEnv; scope: Scope; assetId: string; creativeVersion: string;
+  readOriginal: (scope: Scope, proofId: string, slot: number) => Promise<Original>;
+  reauthorize: () => Promise<Scope>; now: () => number;
+}>) {
+  const {env,scope,assetId,creativeVersion,now}=input;
+  const checked=()=>{
+    const config=readCreativeReuseConfiguration(env);
+    if (!isDemandCreativeReusePreviewEnabled(env)||!config||!env.BROS_DEMAND_CONTENT_REUSE_PUBLIC_KEY||
+        !createPublicKey(env.BROS_DEMAND_CONTENT_REUSE_PUBLIC_KEY).equals(createPublicKey(config.issuer))) return invalid();
+    return activeGrant(config.grant,config.ownerKeys,scope,assetId,creativeVersion,now());
+  };
+  const grant=checked();
+  const original=await input.readOriginal(scope,grant.proofEnvelopeId,grant.slot);
+  if (!(original.bytes instanceof Uint8Array)||original.bytes.length!==grant.creative.bytes||
+      original.brandInstanceId!==grant.creative.brandInstanceId||
+      createHash("sha256").update(original.bytes).digest("hex")!==grant.creative.sha256) return invalid();
+  const current=await input.reauthorize();
+  if (current.principalId!==scope.principalId||current.tenantId!==scope.tenantId||
+      JSON.stringify(checked())!==JSON.stringify(grant)) return invalid();
+  return grant;
+}
+
 type Dependencies = Readonly<{
   enabled: () => boolean;
   authorize: (jwt: string) => Promise<Scope>;
