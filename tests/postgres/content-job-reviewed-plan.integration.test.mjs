@@ -222,7 +222,7 @@ test('exact review SQL denies premature and wrong-campaign writes without exposi
  const draft=await selectedDraft();
  const wrongId=randomUUID();
  await admin.query(`INSERT INTO content_dev.campaigns(id,tenant_id,workspace_id,owner_principal_id,
-  product_service,audience) VALUES($1,$2,$3,$4,'Other synthetic draft','Internal')`,
+  product_service,audience,duration_days) VALUES($1,$2,$3,$4,'Other synthetic draft','Internal',7)`,
   [wrongId,draft.tenantId,draft.workspaceId,draft.userId]);
  const c=await planPool.connect();
  try {
