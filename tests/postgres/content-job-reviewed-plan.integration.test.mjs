@@ -159,7 +159,7 @@ test('only the current attempt can attach reviewed output after a lease is recov
 
 test('hosted DEV worker validates its target and reviewed packet, then commits once with the restricted login', async t => {
  const draft=await selectedDraft();
- const host='ep-fancy-queen-b30g0cjn.c-4.ap-southeast-1.aws.neon.tech';
+ const host='ep-snowy-mud-bi38acsz.c-5.ap-southeast-1.aws.neon.tech';
  const role='content_dev_job_plan_worker_v1';
  const url='postgresql://'+role+':fixture@'+host+'/bros_intelligence_dev?sslmode=verify-full';
  const env={CONTENT_HOSTED_DEV_WORKER_ENABLED:'true',CONTENT_HOSTED_DEV_PLAN_DATABASE_URL:url};
@@ -182,7 +182,7 @@ test('hosted DEV worker validates its target and reviewed packet, then commits o
  for (const overrides of [
   {CONTENT_HOSTED_DEV_WORKER_ENABLED:''},{VERCEL_ENV:'production'},
   {CONTENT_HOSTED_DEV_PLAN_DATABASE_URL:undefined,CONTENT_JOB_PLAN_DB_URL:url},
-  ...[url.replace(host,'127.0.0.1'),url.replace(host,'other.neon.tech'),url.replace(role,'postgres'),
+  ...[url.replace(host,'127.0.0.1'),url.replace(host,'other.neon.tech'),url.replace(host,'ep-fancy-queen-b30g0cjn.c-4.ap-southeast-1.aws.neon.tech'),url.replace(role,'postgres'),
       url.replace('bros_intelligence_dev','production'),url.replace('verify-full','disable'),
       url+'&options=extra'].map(value=>({CONTENT_HOSTED_DEV_PLAN_DATABASE_URL:value})),
  ]) {

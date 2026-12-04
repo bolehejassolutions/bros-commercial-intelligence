@@ -9,8 +9,8 @@ import {createContentCampaignPlanner} from '../lib/content/neon-content-generati
 import {restrictedContentJobTransaction} from '../lib/content/neon-content-generation-job-restricted-db.ts';
 import {processReviewedContentJob} from '../lib/content/neon-content-reviewed-job.ts';
 
-// Direct compute of br-broad-math-b3f4d2r4 in empty-tooth-43040036.
-const host = 'ep-fancy-queen-b30g0cjn.c-4.ap-southeast-1.aws.neon.tech';
+// Direct compute of br-delicate-lab-biwep7he in purple-silence-41413005 (synthetic-only).
+const host = 'ep-snowy-mud-bi38acsz.c-5.ap-southeast-1.aws.neon.tech';
 const user = 'content_dev_job_plan_worker_v1';
 const database = 'bros_intelligence_dev';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

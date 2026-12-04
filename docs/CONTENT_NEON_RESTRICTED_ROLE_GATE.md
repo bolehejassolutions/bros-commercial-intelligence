@@ -26,7 +26,7 @@ On success the command prints a JSON receipt with `state=completed`. A completed
 
 ## Run one reviewed job on hosted DEV
 
-The operator command targets the direct compute of Neon DEV branch `br-broad-math-b3f4d2r4`. It uses an explicitly reviewed job packet and runs one existing job per invocation. Supply the direct worker URI through the operator's secret store as `CONTENT_HOSTED_DEV_PLAN_DATABASE_URL`, using the login `content_dev_job_plan_worker_v1`, database `bros_intelligence_dev`, and `sslmode=verify-full` or `sslmode=require`. The driver verifies the server certificate and hostname in both cases.
+The operator command targets only the direct compute of the isolated, synthetic-only CONTENT DEV project `purple-silence-41413005`, branch `br-delicate-lab-biwep7he`. Keep the worker disabled until restricted identity, database isolation, and hosted preflight are accepted. The former shared endpoint is rejected. It uses an explicitly reviewed job packet and runs one existing job per invocation. Supply the direct worker URI through the operator's secret store as `CONTENT_HOSTED_DEV_PLAN_DATABASE_URL`, using the login `content_dev_job_plan_worker_v1`, database `bros_intelligence_dev`, and `sslmode=verify-full` or `sslmode=require`. The driver verifies the server certificate and hostname in both cases.
 
 ```sh
 export CONTENT_HOSTED_DEV_WORKER_ENABLED=true
@@ -38,7 +38,7 @@ The check validates the restricted login and transaction posture without claimin
 
 ## Hosted gate and rollback
 
-Neon DEV project `empty-tooth-43040036`, branch `br-broad-math-b3f4d2r4`, has FORCE RLS on seven CONTENT tables. Direct restricted reader and draft-writer logins returned zero unscoped data. At inspection, generation jobs had zero hosted policies and the submitter, fixture worker and reviewed-plan worker roles were absent. The existing reader lacked SELECT on generation jobs. The approved scope covers disposable roles. Connected role changes, operator enrollment and any production switch require separate authorization.
+Historical shared-DEV evidence only, not the execution target: Neon project `empty-tooth-43040036`, branch `br-broad-math-b3f4d2r4`, has FORCE RLS on seven CONTENT tables. Direct restricted reader and draft-writer logins returned zero unscoped data. At inspection, generation jobs had zero hosted policies and the submitter, fixture worker and reviewed-plan worker roles were absent. The existing reader lacked SELECT on generation jobs. The disposable fixtures are not provisioning instructions. Hosted roles remain gated on review of the approved isolated target, then restricted enrollment and direct-login verification. This draft does not enable a hosted worker or authorize production.
 
 The November 7 import matched the source cohort for one campaign, nine items and seven scenes. The aggregate eligibility check found one verified identity, two without a matching Neon identity and one with unverified source identity. It matched one workspace and all 17 historical campaign, item and scene rows through their parent chain. [Read-only import check](sql-proposals/CONTENT_DEV_IMPORT_LINEAGE_PREFLIGHT.sql) Current Supabase holds two campaigns, 16 items and 12 scenes. Refresh identity mapping and reconcile that delta before considering a cutover. [Materialization SQL](https://github.com/bolehejassolutions/bros-commercial-intelligence/commit/0469326195e8c7871cd68ef04fb2dd34ccd681b9)
 
