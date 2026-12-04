@@ -135,7 +135,10 @@ test('submitter requires exactly the six reviewed INSERT column grants', async (
     ['GRANT INSERT (created_at) ON content_dev.generation_jobs TO content_dev_job_writer_v2',
       'REVOKE INSERT (created_at) ON content_dev.generation_jobs FROM content_dev_job_writer_v2'],
     ['GRANT INSERT ON content_dev.generation_jobs TO content_dev_job_writer_v2',
-      'REVOKE INSERT ON content_dev.generation_jobs FROM content_dev_job_writer_v2'],
+      // A table-level REVOKE also clears the corresponding per-column grants in PostgreSQL.
+      `REVOKE INSERT ON content_dev.generation_jobs FROM content_dev_job_writer_v2;
+       GRANT INSERT (tenant_id,campaign_id,requested_by,idempotency_key,status,attempts)
+        ON content_dev.generation_jobs TO content_dev_job_writer_v2`],
   ];
   for (const [apply,restore] of changes) {
     await admin.query(apply);
