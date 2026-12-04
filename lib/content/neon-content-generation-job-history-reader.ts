@@ -35,7 +35,9 @@ export function createContentJobHistoryReader(transaction:Transaction){
      (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       WHERE n.nspname='content_dev' AND c.relname IN ('workspaces','campaigns','generation_jobs')
       AND c.relrowsecurity AND c.relforcerowsecurity) AS forced,
-     has_table_privilege(current_user,'content_dev.generation_jobs','SELECT') AS jobs,
+     NOT EXISTS (SELECT 1 FROM unnest(ARRAY['id','tenant_id','campaign_id','requested_by','status','attempts','error_code','created_at','claimed_at','completed_at']) AS required(column_name)
+      WHERE NOT has_column_privilege(current_user,'content_dev.generation_jobs',required.column_name,'SELECT')) AS jobs,
+     has_column_privilege(current_user,'content_dev.generation_jobs','idempotency_key','SELECT') AS dedup_token,
      has_table_privilege(current_user,'content_dev.credit_ledger','SELECT') AS credits,
      has_table_privilege(current_user,'content_dev.campaigns','INSERT') AS writes,
      has_schema_privilege(current_user,'content_import_dev','USAGE') AS staging,
@@ -43,7 +45,7 @@ export function createContentJobHistoryReader(transaction:Transaction){
      (SELECT count(*)::int FROM pg_policies WHERE schemaname='content_dev'
       AND tablename='generation_jobs') AS job_policies`,[])).rows;
    if(posture.length!==1||posture[0].db!=='bros_intelligence_dev'||
-     posture[0].forced!==3||posture[0].jobs!==true||
+     posture[0].forced!==3||posture[0].jobs!==true||posture[0].dedup_token!==false||
      posture[0].credits!==false||posture[0].writes!==false||
      posture[0].staging!==false||posture[0].membership!==true||
      typeof posture[0].job_policies!=='number'||posture[0].job_policies<1)deny();
@@ -60,12 +62,15 @@ export function createContentJobHistoryReader(transaction:Transaction){
      WHERE w.id=$2::uuid AND w.owner_principal_id=$1::uuid AND c.id=$3::uuid LIMIT 1`,
      [principal.userId,workspaceId,campaignId])).rows;
    if(scope.length!==1||!UUID.test(String(scope[0].tenant_id)))deny();
+   const tenant=String(scope[0].tenant_id);
+   const tenantBound=(await query("SELECT set_config('content.tenant_id',$1,true) AS tenant_id",[tenant])).rows;
+   if(tenantBound.length!==1||tenantBound[0].tenant_id!==tenant)deny();
    const jobs=(await query(`SELECT j.id,j.campaign_id,j.status,j.attempts,j.error_code,
      j.created_at,j.claimed_at,j.completed_at
      FROM content_dev.generation_jobs j WHERE
      j.tenant_id=$1::uuid AND j.campaign_id=$2::uuid AND j.requested_by=$3::uuid
      ORDER BY j.created_at DESC,j.id DESC LIMIT $4`,
-     [String(scope[0].tenant_id),campaignId,principal.userId,limit])).rows;
+     [tenant,campaignId,principal.userId,limit])).rows;
    if(jobs.length>limit||new Set(jobs.map(j=>j.id)).size!==jobs.length)deny();
    return Object.freeze(jobs.map(j=>{
     if(!UUID.test(String(j.id))||j.campaign_id!==campaignId||

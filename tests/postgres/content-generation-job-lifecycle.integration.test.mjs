@@ -94,14 +94,19 @@ test('authenticated restricted job history fails closed until explicitly granted
   await assert.rejects(read(principal,workspace,ownCampaign,10),ContentReadDenied);
   // CI-only grant and forced-RLS policy on the disposable Docker database.
   // NEVER copy to connected Neon without a separate owner permission decision.
-  await pool.query('GRANT SELECT ON content_dev.generation_jobs TO content_dev_reader_v2');
+  await pool.query('GRANT SELECT (id, tenant_id, campaign_id, requested_by, status, attempts, error_code, created_at, claimed_at, completed_at) ON content_dev.generation_jobs TO content_dev_reader_v2');
   await pool.query(`CREATE POLICY ci_only_content_job_history ON content_dev.generation_jobs
     FOR SELECT TO content_dev_reader_v2 USING (
-      requested_by=NULLIF(current_setting('bci.principal_id',true),'')::uuid
+      tenant_id=NULLIF(current_setting('content.tenant_id',true),'')::uuid
+      AND requested_by=NULLIF(current_setting('bci.principal_id',true),'')::uuid
       AND EXISTS (SELECT 1 FROM content_dev.campaigns c WHERE
        c.id=generation_jobs.campaign_id AND c.tenant_id=generation_jobs.tenant_id
        AND c.owner_principal_id=NULLIF(current_setting('bci.principal_id',true),'')::uuid)
     )`);
+  await assert.rejects(readerPool.query('SELECT idempotency_key FROM content_dev.generation_jobs'),{code:'42501'});
+  await pool.query('REVOKE SELECT (completed_at) ON content_dev.generation_jobs FROM content_dev_reader_v2');
+  try {await assert.rejects(read(principal,workspace,ownCampaign,10),ContentReadDenied);}
+  finally {await pool.query('GRANT SELECT (completed_at) ON content_dev.generation_jobs TO content_dev_reader_v2');}
   const rows=await read(principal,workspace,ownCampaign,10);
   assert.ok(rows.length>=2);
   assert.ok(rows.every(r=>r.status&&r.createdAt&&!Object.hasOwn(r,'idempotency_key')));
