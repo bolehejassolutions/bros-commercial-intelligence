@@ -216,3 +216,39 @@ test('hosted DEV worker validates its target and reviewed packet, then commits o
  assert.equal(await countItems(draft),plan.scripts.length+plan.visuals.length+1);
  assert.deepEqual(await credits(),before);
 });
+
+test('exact review SQL denies premature and wrong-campaign writes without exposing readback tokens',
+ {skip:process.env.CONTENT_PG_EXACT_CANDIDATE!=='1'}, async()=>{
+ const draft=await selectedDraft();
+ const wrongId=randomUUID();
+ await admin.query(`INSERT INTO content_dev.campaigns(id,tenant_id,workspace_id,owner_principal_id,
+  product_service,audience) VALUES($1,$2,$3,$4,'Other synthetic draft','Internal')`,
+  [wrongId,draft.tenantId,draft.workspaceId,draft.userId]);
+ const c=await planPool.connect();
+ try {
+  const scope=async()=>{
+   await c.query('BEGIN');
+   await c.query("SELECT set_config('content.tenant_id',$1,true),set_config('bci.principal_id',$2,true),set_config('content.plan_job_id',$3,true)",
+    [draft.tenantId,draft.userId,draft.jobId]);
+  };
+  const wrongWrite=id=>c.query("UPDATE content_dev.campaigns SET strategy='{}' WHERE id=$1",[id]);
+  const denied={code:'42501',message:'CONTENT campaign output requires its completed reviewed job in this transaction'};
+  await scope();
+  await assert.rejects(wrongWrite(draft.campaignId),denied);
+  await c.query('ROLLBACK');
+  await scope();
+  assert.equal((await c.query("UPDATE content_dev.generation_jobs SET status='running',attempts=1,claimed_at=now() WHERE id=$1",[draft.jobId])).rowCount,1);
+  assert.equal((await c.query("UPDATE content_dev.generation_jobs SET status='completed',completed_at=now() WHERE id=$1",[draft.jobId])).rowCount,1);
+  await assert.rejects(wrongWrite(wrongId),denied);
+  await c.query('ROLLBACK');
+ } finally {
+  try {await c.query('ROLLBACK');} finally {c.release();}
+ }
+ await assert.rejects(readPool.query('SELECT idempotency_key FROM content_dev.generation_jobs'),{code:'42501'});
+ assert.deepEqual((await admin.query('SELECT status,attempts FROM content_dev.generation_jobs WHERE id=$1',[draft.jobId])).rows,
+  [{status:'queued',attempts:0}]);
+ const result=await processJob(draft);
+ assert.equal(result.state,'completed');
+ assert.equal((await history(draft.principal,draft.workspaceId,draft.campaignId))[0].status,'completed');
+ assert.deepEqual((await admin.query('SELECT strategy FROM content_dev.campaigns WHERE id=$1',[wrongId])).rows,[{strategy:null}]);
+});
