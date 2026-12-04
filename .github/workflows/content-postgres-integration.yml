@@ -34,12 +34,16 @@ permissions:
 
 jobs:
   disposable-postgres:
-    name: RLS + idempotency + rollback on disposable PostgreSQL 16
+    name: RLS + idempotency + rollback on disposable PostgreSQL ${{ matrix.postgres }}
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['16', '18']
     runs-on: ubuntu-latest
     timeout-minutes: 12
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:${{ matrix.postgres }}-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci_only_postgres
@@ -62,12 +66,15 @@ jobs:
         run: ./node_modules/.bin/playwright install --with-deps chromium
       - name: Verify exact CI-only database and execute reviewed permission proposal
         shell: bash
+        env:
+          EXPECTED_POSTGRES_MAJOR: ${{ matrix.postgres }}
         run: |
           set -euo pipefail
           command -v psql >/dev/null || { echo 'psql missing on runner'; exit 1; }
           export PGPASSWORD=ci_only_postgres
           export ADMIN_DATABASE_URL='postgresql://postgres:ci_only_postgres@127.0.0.1:5432/bros_intelligence_dev'
           test "$(psql "$ADMIN_DATABASE_URL" -Atqc "SELECT current_database()")" = "bros_intelligence_dev"
+          test "$(psql "$ADMIN_DATABASE_URL" -Atqc "SELECT current_setting('server_version_num')::int / 10000")" = "$EXPECTED_POSTGRES_MAJOR"
           psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/postgres/content-generated-writer-fixture.sql
           # Fresh random secret never committed or emitted in build logs. Both
           # login and database exist ONLY in this disposable Docker service.
