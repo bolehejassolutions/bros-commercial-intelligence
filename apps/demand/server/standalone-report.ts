@@ -14,7 +14,7 @@ const identity = createNeonAuthPrincipalVerifier({
 });
 
 let pool: Pool | undefined;
-async function authorize(jwt: string) {
+export async function authorize(jwt: string) {
   const subject = await identity(jwt).catch(() => null);
   if (!subject?.authenticated) throw Error("DEMAND_SESSION_REJECTED");
   const grants = await Promise.resolve().then(async () => {

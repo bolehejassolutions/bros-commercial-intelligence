@@ -30,3 +30,36 @@ Never copy generic BCI secrets, a database admin connection, or any Meta
 write credential. Do not change the existing domain. After authorized
 sign-in, repeat the December 2 and no-data November 30 checks against
 Meta before proposing the brief, reversible domain move. For ACQ-V4 compare Dec 4 MYT against the campaign-level Meta report and verify the six pinned ads. Meta purchases are not paid orders.
+
+### Optional direct Google Analytics 4 (Preview only)
+
+This adapter is off by default. It calls only GA4 Data API property
+`554239455`, for sessions and engaged sessions, filtered by exact
+`utm_campaign=bros-sell-acq-v3` or `bros-sell-acq-v4` and
+`utm_medium=paid_social`. No account, property, metric, or UTM is caller-selectable
+beyond the two named campaign views. No user/event-level or revenue data is read.
+
+In the existing BOLEHEJAS Google Cloud project, enable Analytics Data API, IAM
+Credentials API and Security Token Service. Enable Vercel's team OIDC on
+`bros-demand` if not already enabled. In a dedicated Google Workload Identity
+pool, create an OIDC provider with issuer
+`https://oidc.vercel.com/bolehejassolutions-8492`, allowed audience
+`https://vercel.com/bolehejassolutions-8492`, and subject mapping
+`google.subject=assertion.sub`. Set the provider condition to:
+`assertion.sub == 'owner:bolehejassolutions-8492:project:bros-demand:environment:preview'`.
+Bind only that exact pool principal subject to `roles/iam.workloadIdentityUser`
+on the dedicated `demand-ga4-reader` service account, not to the project. Grant
+the same service account **Viewer on property 554239455 only** in GA4.
+No project role is needed for the service account, and no JSON key is created.
+
+Set three non-secret values in the standalone Vercel **Preview** environment only:
+- `DEMAND_GA4_WIF_AUDIENCE`: canonical resource
+  `//iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`
+- `DEMAND_GA4_SERVICE_ACCOUNT`: `demand-ga4-reader@<project-id>.iam.gserviceaccount.com`
+- `DEMAND_GA4_READS=enabled` only once the above scope is verified.
+
+Redeploy Preview. Compare BROS SELL GA4 Traffic acquisition for Dec 4,
+same property, manual campaign and medium, against the dashboard. Do not use
+Meta landing-page views as a substitute; keep GA4 privacy-thresholded data,
+missing rows, reporting timezone mismatch, and a true zero distinct. To turn
+off GA4 reads, unset the feature flag and redeploy. Meta reporting is unaffected.

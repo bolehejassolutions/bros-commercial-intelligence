@@ -51,7 +51,7 @@ function DeliveryDetails({dashboard, children}: {dashboard: boolean; children: R
   return dashboard ? <details className="acq-secondary"><summary>Delivery details and reconciliation</summary>{children}</details> : <>{children}</>;
 }
 
-export default function AcqMonitor({getToken, dashboard = false, standalone = false, view = "acq-v3", renderChangeReview}: {getToken: () => Promise<string>; dashboard?: boolean; standalone?: boolean; view?: AcqView; renderChangeReview?: (report: AcqReport) => ReactNode}) {
+export default function AcqMonitor({getToken, dashboard = false, standalone = false, view = "acq-v3", renderSiteTraffic, renderChangeReview}: {getToken: () => Promise<string>; dashboard?: boolean; standalone?: boolean; view?: AcqView; renderSiteTraffic?: (report: AcqReport) => ReactNode; renderChangeReview?: (report: AcqReport) => ReactNode}) {
   const title = view === "acq-v4" ? "ACQ-V4" : "ACQ-V3";
   const firstDay = () => defaultAcqDay(view);
   const [since, setSince] = useState(firstDay);
@@ -143,6 +143,7 @@ export default function AcqMonitor({getToken, dashboard = false, standalone = fa
         <div><dt>Views per link click</dt><dd>{metric("ctr",funnel.viewRate)}</dd></div>
         <div><dt>Cost per landing-page view</dt><dd>{metric("cpc",funnel.costPerView)}</dd></div>
       </dl>}
+      {standalone && renderSiteTraffic?.(report)}
       {!dashboard && <p>{followUp(campaign)}</p>}
       <DeliveryDetails dashboard={dashboard}>
       {report.view === "acq-v3" && <details className="acq-secondary"><summary>Reconcile with GA4 and BCI</summary>

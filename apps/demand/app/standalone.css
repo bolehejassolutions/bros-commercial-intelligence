@@ -84,3 +84,7 @@
   background:var(--bros-midnight); color:var(--bros-text); border-color:var(--demand-control-border); min-height:44px;
 }
 .demand-standalone .demand-campaign-picker select:focus-visible { outline:2px solid var(--demand-link); outline-offset:3px; }
+
+.demand-standalone .demand-ga4 {border-block-start:1px solid var(--bros-stroke); margin-top:1.2rem; padding-block-start:.8rem}
+.demand-standalone .demand-ga4 h3 {margin:.2rem 0}
+.demand-standalone .demand-ga4 .luminous-note {margin:.4rem 0 .65rem}
