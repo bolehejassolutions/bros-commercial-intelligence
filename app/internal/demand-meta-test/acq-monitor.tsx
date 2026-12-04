@@ -4,9 +4,8 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { parseAcqReport, type AcqMetrics, type AcqObject, type AcqReport } from "@/lib/demand/acq-v3-report";
 import { demandMetaReportingDate } from "@/lib/demand/meta-reporting-date";
 import { dashboardAttention, validAcqWindow } from "@/lib/demand/acq-dashboard";
-import { providerMessages } from "./meta-monitor";
+import { providerMessages } from "@/lib/demand/provider-messages";
 import { acquisitionAnalytics, attributionHandoff, landingFunnel, reviewAcqFlight } from "@/lib/demand/acq-v3-review";
-import AcqChangeReview from "./acq-change-review";
 import "./acq-monitor.css";
 
 const cash = new Intl.NumberFormat("en-MY", {style: "currency", currency: "MYR"});
@@ -46,7 +45,7 @@ function DeliveryDetails({dashboard, children}: {dashboard: boolean; children: R
   return dashboard ? <details className="acq-secondary"><summary>Delivery details and reconciliation</summary>{children}</details> : <>{children}</>;
 }
 
-export default function AcqMonitor({getToken, dashboard = false}: {getToken: () => Promise<string>; dashboard?: boolean}) {
+export default function AcqMonitor({getToken, dashboard = false, renderChangeReview}: {getToken: () => Promise<string>; dashboard?: boolean; renderChangeReview?: (report: AcqReport) => ReactNode}) {
   const lastDay = () => demandMetaReportingDate(new Date(Date.now() - 86400000));
   const [since, setSince] = useState(lastDay);
   const [until, setUntil] = useState(lastDay);
@@ -158,7 +157,7 @@ export default function AcqMonitor({getToken, dashboard = false}: {getToken: () 
       <a download={"ACQ-V3-" + report.since + "-" + report.until + ".json"}
         href={"data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(report,null,2))}>Download dated report</a>
       </DeliveryDetails>
-      {!dashboard && <AcqChangeReview key={report.collectedAt} report={report} getToken={getToken} />}
+      {!dashboard && renderChangeReview?.(report)}
     </>}
   </section>;
 }

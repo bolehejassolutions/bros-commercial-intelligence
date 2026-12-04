@@ -7,6 +7,7 @@ import { requestNeonPreviewToken, requestNeonPreviewSession, NeonPreviewTokenUna
 import CampaignPilot from "./campaign-pilot";
 import MetaMonitor from "./meta-monitor";
 import AcqMonitor from "./acq-monitor";
+import AcqChangeReview from "./acq-change-review";
 import ContentIntake from "./content-intake";
 import PortfolioLineagePanel from "./portfolio-lineage-panel";
 import { demandMetaBrowserDiagnostic, type DemandMetaBrowserPhase } from "@/lib/demand/meta-browser-diagnostic";
@@ -422,7 +423,7 @@ export default function DemandMetaTestClient({ creativeReuseAvailable, dashboard
         <p role="status" aria-live="polite">{notice}</p>
         {stage === "ready" && evidenceNotice !== null ? <p role="status" aria-label="DEV evidence receipt">{evidenceNotice}</p> : null}
         {stage === "ready" && <>
-          <AcqMonitor getToken={monitorToken} />
+          <AcqMonitor getToken={monitorToken} renderChangeReview={report => <AcqChangeReview key={report.collectedAt} report={report} getToken={monitorToken} />} />
           <details><summary>Historical pilot monitor and reports</summary><MetaMonitor getToken={monitorToken} /></details>
         </>}
         <div id="demand-tools" className="demand-toolkit">

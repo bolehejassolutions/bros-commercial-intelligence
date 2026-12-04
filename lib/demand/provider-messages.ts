@@ -1,0 +1,16 @@
+export const providerMessages: Record<string, string> = {
+  DEMAND_MEMBERSHIP_UNAVAILABLE: "DEMAND could not verify tenant membership with its access service.",
+  DEMAND_STATUS_DISABLED: "Meta monitoring is disabled for this Preview.",
+  INVALID_REPORTING_WINDOW: "Choose a past or current window of up to 31 calendar days.",
+  UNAUTHORIZED: "Sign in again to read Meta data.",
+  DEMAND_STATUS_DENIED: "The current operator could not be verified for this DEMAND tenant.",
+  DEMAND_STATUS_BUSY: "The monitor is busy. Try again after the current read finishes.",
+  DEMAND_META_SCOPE_UNAVAILABLE: "The Preview’s configured Meta account or object scope is invalid.",
+  DEMAND_META_CREDENTIAL_UNAVAILABLE: "The Preview’s server-side Meta read credential is unavailable.",
+  DEMAND_META_PROVIDER_TOKEN_REJECTED: "Meta rejected the server-side read credential.",
+  DEMAND_META_PROVIDER_PERMISSION_DENIED: "Meta denied this read for the configured account or object.",
+  DEMAND_META_PROVIDER_REQUEST_REJECTED: "Meta rejected the configured report or status request.",
+  DEMAND_META_PROVIDER_RATE_LIMITED: "Meta rate-limited the request. Try again later.",
+  DEMAND_META_PROVIDER_TIMEOUT: "The Meta read timed out. Try again.",
+  DEMAND_META_PROVIDER_UNAVAILABLE: "Meta did not return a valid, complete observation for this scope.",
+};

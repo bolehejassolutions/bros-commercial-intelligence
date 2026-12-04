@@ -44,8 +44,9 @@ async function prepareFixture(root) {
       '"use client";',
       'import MetaMonitor from "@/app/internal/demand-meta-test/meta-monitor";',
       'import AcqMonitor from "@/app/internal/demand-meta-test/acq-monitor";',
+      'import AcqChangeReview from "@/app/internal/demand-meta-test/acq-change-review";',
       'const token = async () => "demand.browser.fixture";',
-      'export default function Page() { return <><MetaMonitor getToken={token} /><AcqMonitor getToken={token} /></>; }',
+      'export default function Page() { return <><MetaMonitor getToken={token} /><AcqMonitor getToken={token} renderChangeReview={report => <AcqChangeReview report={report} getToken={token} />} /></>; }',
     ].join('\n')),
     writeFile(join(dashboard, 'page.tsx'), [
       '"use client";',

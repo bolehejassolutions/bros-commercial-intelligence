@@ -1,0 +1,7 @@
+.demand-standalone .demand-dashboard-header img {
+  display:block; width:clamp(142px, 22vw, 194px); height:auto;
+}
+.demand-standalone .auth-form label {display:block; margin:.6rem 0 .3rem;}
+.demand-standalone .auth-form input {width:100%; margin-bottom:.85rem;}
+.demand-standalone .auth-form button {margin:0 .5rem .5rem 0;}
+.demand-standalone .demand-toolkit {max-width:100%;}
