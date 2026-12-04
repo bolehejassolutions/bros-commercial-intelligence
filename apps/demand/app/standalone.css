@@ -1,7 +1,78 @@
-.demand-standalone .demand-dashboard-header img {
-  display:block; width:clamp(142px, 22vw, 194px); height:auto;
+/* DEMAND uses its own emerald palette; do not leak these tokens into BCI or CONTENT. */
+.bros-luminous.demand-studio.demand-standalone {
+  --bros-ink:#09110e;
+  --bros-midnight:#101c17;
+  --bros-graphite:#192a22;
+  --bros-text:#edf6f0;
+  --bros-muted:#aec3b8;
+  --bros-stroke:#31473b;
+  --bros-material:#13231b;
+  --demand-accent:#66e6ad;
+  --demand-accent-ink:#082117;
+  --demand-link:#8ef2c1;
+  --demand-control-border:#648473;
+  --demand-caution:#ffd68a;
+  --demand-caution-bg:#2b2517;
+  background: radial-gradient(ellipse 60rem 25rem at 54% 0%, #173629 0%, transparent 76%), var(--bros-ink);
+  color-scheme:dark;
+  padding:clamp(18px,3.5vw,48px) clamp(14px,4vw,48px) 52px;
 }
-.demand-standalone .auth-form label {display:block; margin:.6rem 0 .3rem;}
-.demand-standalone .auth-form input {width:100%; margin-bottom:.85rem;}
-.demand-standalone .auth-form button {margin:0 .5rem .5rem 0;}
-.demand-standalone .demand-toolkit {max-width:100%;}
+.demand-standalone .demand-dashboard-header {
+  gap:.5rem .75rem; padding-block-end:.7rem; margin-block-end:1.2rem; border-block-end:1px solid var(--bros-stroke);
+}
+.demand-standalone .demand-dashboard-header img {
+  display:block; width:clamp(142px,22vw,194px); height:auto;
+}
+.demand-standalone .luminous-product-pill {
+  padding:.45rem .65rem; background:#152d22; color:var(--demand-link); border-color:var(--demand-control-border);
+  letter-spacing:.05em;
+}
+.demand-standalone .luminous-product-pill::before {background:var(--demand-accent);box-shadow:none}
+.demand-standalone.demand-dashboard h1 {
+  color:var(--bros-text); font-size:clamp(2rem,4.6vw,3.45rem); margin:0; letter-spacing:-.045em;
+}
+.demand-standalone .demand-dashboard-lede {margin:.55rem 0 1rem;line-height:1.55}
+.demand-standalone .demand-dashboard-nav {margin-bottom:.9rem}
+.demand-standalone .demand-dashboard-nav a,
+.demand-standalone .acq-secondary a {color:var(--demand-link);text-decoration:underline;text-underline-offset:.18em}
+.demand-standalone.demand-studio button {
+  background:var(--demand-accent); color:var(--demand-accent-ink); border:1px solid var(--demand-accent);
+  min-height:44px; text-align:center; box-shadow:none;
+}
+.demand-standalone.demand-studio button:hover:not(:disabled) {background:#8cf0c1;box-shadow:none}
+.demand-standalone.demand-studio :is(.demand-dashboard-nav button,.auth-form button[type="button"]) {
+  background:var(--bros-midnight);color:var(--bros-text);border-color:var(--demand-control-border);
+}
+.demand-standalone.demand-studio :is(.demand-dashboard-nav button,.auth-form button[type="button"]):hover:not(:disabled) {background:var(--bros-graphite)}
+.demand-standalone.demand-studio input {
+  background:var(--bros-midnight);color:var(--bros-text);border-color:var(--demand-control-border);
+}
+.demand-standalone :is(a,button,input,summary,[tabindex]):focus-visible {outline:2px solid var(--demand-link);outline-offset:3px}
+.demand-standalone.demand-studio [role="status"] {
+  background:var(--bros-midnight);color:var(--bros-text);border-color:var(--bros-stroke);border-inline-start-color:var(--demand-accent);
+}
+.demand-standalone.demand-studio .demand-toolkit {
+  background:var(--bros-material);max-width:100%;padding:clamp(14px,2.5vw,28px);margin:0 0 1.25rem;
+}
+.demand-standalone .demand-dashboard-access {padding:clamp(14px,2.5vw,28px)}
+.demand-standalone.demand-studio .demand-tools-title {color:var(--bros-text);margin-bottom:.35rem}
+.demand-standalone .acq-intro {margin:0 0 .95rem}
+.demand-standalone.demand-dashboard .acq-dates {display:grid;grid-template-columns:repeat(2,minmax(0,10rem)) auto;justify-content:start;gap:.6rem}
+.demand-standalone.demand-dashboard .acq-dates label {color:var(--bros-muted);font-size:.82rem;font-weight:650;min-width:0}
+.demand-standalone.demand-dashboard .acq-dates input {width:100%;min-width:0;padding-inline:.55rem;font-size:1rem}
+.demand-standalone .acq-date-context {color:var(--bros-muted);font-size:.87rem;margin:.95rem 0 .6rem;font-variant-numeric:tabular-nums}
+.demand-standalone .demand-dashboard-attention {
+  background:var(--demand-caution-bg);border:1px solid #6c5934;border-inline-start:3px solid var(--demand-caution);
+  border-radius:.7rem;line-height:1.5;margin:1rem 0;
+}
+.demand-standalone .demand-dashboard-attention h3 {color:var(--demand-caution);font-size:1rem}
+.demand-standalone.demand-dashboard .acq-metrics {grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:.65rem;margin-block:.65rem 1.2rem}
+.demand-standalone.demand-dashboard .acq-metrics dd {font-size:clamp(1.06rem,2.3vw,1.4rem);overflow-wrap:anywhere}
+.demand-standalone .acq-secondary summary {padding-block:.38rem}
+.demand-standalone .auth-form label {display:block;margin:.45rem 0 0}
+.demand-standalone .auth-form input {width:100%}
+@media(max-width:530px) {
+  .demand-standalone.demand-dashboard .acq-dates {grid-template-columns:repeat(2,minmax(0,1fr));justify-content:stretch}
+  .demand-standalone.demand-dashboard .acq-dates button {grid-column:1/-1}
+  .demand-standalone.demand-dashboard .acq-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { createAuthClient, type VanillaBetterAuthClient } from "@neondatabase/auth";
 import { BetterAuthVanillaAdapter, type BetterAuthVanillaAdapterInstance } from "@neondatabase/auth/vanilla/adapters";
 import { requestNeonPreviewSession, requestNeonPreviewToken } from "@/lib/bci/neon-preview-client-token";
@@ -66,12 +66,12 @@ export default function Workspace({ enabled }: { enabled:boolean }) {
     } catch { setMessage("Sign-out wasn’t confirmed."); }
     finally { setBusy(false); }
   }
-  async function token() {
+  const token = useCallback(async () => {
     if (!(await verified())) {
       setStage("signin"); setMessage("Your session expired. Sign in again."); throw Error();
     }
     return requestNeonPreviewToken(auth());
-  }
+  }, []);
   return <main className="bros-luminous demand-studio demand-dashboard demand-standalone">
     <div className="demand-dashboard-wrap">
       <header className="demand-dashboard-header">
@@ -88,7 +88,7 @@ export default function Workspace({ enabled }: { enabled:boolean }) {
           <button type="button" onClick={signOut} disabled={busy}>Sign out</button>
         </nav>
         {message && <p role="status">{message}</p>}
-        <AcqMonitor getToken={token} dashboard />
+        <AcqMonitor getToken={token} dashboard standalone />
         <p className="luminous-note">Read-only Meta reporting. No campaign actions or payment changes are available here.</p>
       </> : <section className="luminous-section demand-dashboard-access" aria-labelledby="operator-heading">
         <h2 id="operator-heading">Operator sign-in</h2>

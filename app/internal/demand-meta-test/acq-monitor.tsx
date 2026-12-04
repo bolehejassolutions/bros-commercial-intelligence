@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { parseAcqReport, type AcqMetrics, type AcqObject, type AcqReport } from "@/lib/demand/acq-v3-report";
 import { demandMetaReportingDate } from "@/lib/demand/meta-reporting-date";
 import { dashboardAttention, validAcqWindow } from "@/lib/demand/acq-dashboard";
@@ -45,7 +45,7 @@ function DeliveryDetails({dashboard, children}: {dashboard: boolean; children: R
   return dashboard ? <details className="acq-secondary"><summary>Delivery details and reconciliation</summary>{children}</details> : <>{children}</>;
 }
 
-export default function AcqMonitor({getToken, dashboard = false, renderChangeReview}: {getToken: () => Promise<string>; dashboard?: boolean; renderChangeReview?: (report: AcqReport) => ReactNode}) {
+export default function AcqMonitor({getToken, dashboard = false, standalone = false, renderChangeReview}: {getToken: () => Promise<string>; dashboard?: boolean; standalone?: boolean; renderChangeReview?: (report: AcqReport) => ReactNode}) {
   const lastDay = () => demandMetaReportingDate(new Date(Date.now() - 86400000));
   const [since, setSince] = useState(lastDay);
   const [until, setUntil] = useState(lastDay);
@@ -56,15 +56,15 @@ export default function AcqMonitor({getToken, dashboard = false, renderChangeRev
   useEffect(() => { setInteractive(true); }, []);
   const today = demandMetaReportingDate(new Date());
 
-  async function refresh(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy) return;
-    const fields = new FormData(event.currentTarget);
-    const from = String(fields.get("since") ?? ""), through = String(fields.get("until") ?? "");
-    setSince(from); setUntil(through); setReport(null);
+  const requestRunning = useRef(false);
+  const autoLoaded = useRef(false);
+  const readReport = useCallback(async (from: string, through: string) => {
+    if (requestRunning.current) return;
+    setSince(from); setUntil(through); if (!standalone) setReport(null);
     if (!validAcqWindow(from, through, today)) {
       setMessage(providerMessages.INVALID_REPORTING_WINDOW); return;
     }
+    requestRunning.current = true;
     setBusy(true);
     setMessage("Reading ACQ-V3 from Meta…");
     try {
@@ -84,7 +84,20 @@ export default function AcqMonitor({getToken, dashboard = false, renderChangeRev
       setReport(snapshot);
       setMessage("");
     } catch { setMessage("Could not complete the signed-in read. Check your session and try again."); }
-    finally { setBusy(false); }
+    finally { requestRunning.current = false; setBusy(false); }
+  }, [getToken, standalone, today]);
+
+  useEffect(() => {
+    if (!standalone || autoLoaded.current) return;
+    autoLoaded.current = true;
+    const yesterday = demandMetaReportingDate(new Date(Date.now() - 86400000));
+    void readReport(yesterday, yesterday);
+  }, [standalone, readReport]);
+
+  function refresh(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    void readReport(String(fields.get("since") ?? ""), String(fields.get("until") ?? ""));
   }
 
   const campaign = report?.objects[1], adset = report?.objects[2];
@@ -92,24 +105,29 @@ export default function AcqMonitor({getToken, dashboard = false, renderChangeRev
   const checks = report ? reviewAcqFlight(report) : [];
   const differences = checks.filter(check => check.state === "Differs").length;
   const unknown = checks.filter(check => check.state === "Unknown").length;
+  const attention = campaign && <aside className="demand-dashboard-attention" aria-labelledby="demand-attention-heading">
+    <h3 id="demand-attention-heading">What needs attention</h3><p>{dashboardAttention(campaign.insights)}</p>
+  </aside>;
   return <section id="demand-monitor" className="demand-toolkit acq-monitor" aria-labelledby="acq-heading">
     <h2 id="acq-heading" className="demand-tools-title">{dashboard ? "BROS SELL · ACQ-V3" : "ACQ-V3 campaign monitor"}</h2>
-    {dashboard && <p className="luminous-note">ACQ-V3 is the only campaign connected in this preview. Select a range of up to 31 days in Malaysia time.</p>}
+    {dashboard && <p className="luminous-note acq-intro">{standalone ? "Meta reporting · Malaysia time · Up to 31 days" : "ACQ-V3 is the only campaign connected in this preview. Select a range of up to 31 days in Malaysia time."}</p>}
     <form className="acq-dates" onSubmit={refresh}>
       <label>From (MYT)<input type="date" name="since" required value={since} max={today} disabled={!interactive || busy}
-        onChange={e => {setSince(e.target.value); setReport(null); setMessage("");}} /></label>
+        onChange={e => {setSince(e.target.value); if (!standalone) setReport(null); setMessage("");}} /></label>
       <label>Through (MYT)<input type="date" name="until" required value={until} max={today} disabled={!interactive || busy}
-        onChange={e => {setUntil(e.target.value); setReport(null); setMessage("");}} /></label>
+        onChange={e => {setUntil(e.target.value); if (!standalone) setReport(null); setMessage("");}} /></label>
       <button type="submit" disabled={!interactive || busy}>{busy ? "Reading…" : dashboard ? "Load report" : "Read ACQ-V3"}</button>
     </form>
     {message && <p role="status">{message}</p>}
     {dashboard && !report && !message && <p className="luminous-note">Load the selected dates to see the latest report from Meta.</p>}
     {report && campaign && adset && <>
+      {standalone && <p className="acq-date-context">Showing {report.since} to {report.until} MYT · {delivery(campaign)}{report.until === today ? " · Today is still in progress" : ""}</p>}
+      {dashboard && standalone && attention}
       <h3>{dashboard ? "Campaign snapshot" : campaign.name ?? "ACQ-V3"}</h3>
-      <p>{delivery(campaign)} · {report.since} to {report.until} MYT{report.until === today ? " · Today is still in progress" : ""}</p>
+      {!standalone && <p>{delivery(campaign)} · {report.since} to {report.until} MYT{report.until === today ? " · Today is still in progress" : ""}</p>}
       <dl className="acq-metrics">{(dashboard ? dashboardMeasures : measures).map(([key, label]) =>
         <div key={key}><dt>{label}</dt><dd>{metric(key, campaign.insights[key])}</dd></div>)}</dl>
-      {dashboard && <aside className="demand-dashboard-attention" aria-labelledby="demand-attention-heading"><h3 id="demand-attention-heading">What needs attention</h3><p>{dashboardAttention(campaign.insights)}</p></aside>}
+      {dashboard && !standalone && attention}
       {!dashboard && campaign.insights.state === "NO_ROWS_NOT_ZERO" && <p>NO_ROWS_NOT_ZERO · Meta returned no campaign row for this window.</p>}
       <h3>Landing-page performance</h3>
       {funnel && <dl className="acq-metrics">
