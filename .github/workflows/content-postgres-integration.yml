@@ -40,7 +40,7 @@ jobs:
       matrix:
         postgres: ['16', '18']
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}-alpine
@@ -63,7 +63,19 @@ jobs:
       - name: Install project and isolated browser test dependencies
         run: npm install --ignore-scripts --no-package-lock --no-save playwright@1.62.1
       - name: Install Chromium for local CONTENT acceptance
-        run: ./node_modules/.bin/playwright install --with-deps chromium
+        shell: bash
+        timeout-minutes: 14
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if timeout --kill-after=10s 4m ./node_modules/.bin/playwright install --with-deps chromium; then
+              exit 0
+            fi
+            echo "::warning::Chromium setup attempt ${attempt} failed or exceeded four minutes"
+            if [ "$attempt" -lt 3 ]; then sleep 10; fi
+          done
+          echo "::error::Chromium setup failed after three bounded attempts"
+          exit 1
       - name: Verify exact CI-only database and execute reviewed permission proposal
         shell: bash
         env:
