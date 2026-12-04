@@ -1,10 +1,9 @@
 import {handleContentReviewRead} from '@/lib/portfolio/content-review-runtime';
-import {readCreativeReuseConfiguration} from '@/lib/portfolio/content-creative-reuse';
+import {createHash} from 'node:crypto';
+import {readCreativeReuseConfiguration,verifyConfiguredCreativeOriginal} from '@/lib/portfolio/content-creative-reuse';
 import {readContentCreativeOriginal} from '@/lib/portfolio/content-review-source.mjs';
-import {createDemandPreviewCreativeReview} from '@/lib/demand/content-creative-preview';
 import {isDemandCreativeReusePreviewEnabled} from '@/lib/demand/meta-preview-ui-gate';
 import {demandMetaPilotRuntime} from '@/lib/demand/meta-direct-runtime';
-import {demandCampaignBudgetCap} from '@/lib/demand/meta-paused-campaign-plan';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -13,12 +12,6 @@ export const maxDuration=60;
 const headers={'Cache-Control':'private, no-store, max-age=0',Pragma:'no-cache',
   Vary:'Authorization','X-Content-Type-Options':'nosniff'};
 const denial=(status:number,code:string)=>Response.json({code},{status,headers});
-
-const reviewCreative=createDemandPreviewCreativeReview({
-  demandPreviewEnabled:demandMetaPilotRuntime.enabled,env:process.env,
-  authorizeBoth:demandMetaPilotRuntime.authorizeContentDemand,readOriginal:readContentCreativeOriginal,
-  maximumBudgetMinor:()=>demandCampaignBudgetCap(process.env),now:Date.now,
-});
 
 export async function GET(request: Request) {
   const {pathname,searchParams:p}=new URL(request.url);
@@ -39,8 +32,8 @@ export async function GET(request: Request) {
   let scope:Awaited<ReturnType<typeof demandMetaPilotRuntime.authorizeContentDemand>>;
   try{scope=await demandMetaPilotRuntime.authorizeContentDemand(token);}
   catch{return denial(403,'CONTENT_REVIEW_ACCESS_DENIED');}
-  const config=readCreativeReuseConfiguration(process.env),verify=reviewCreative();
-  if (!config||!verify)return denial(503,'CONTENT_REVIEW_CONFIGURATION_UNAVAILABLE');
+  const config=readCreativeReuseConfiguration(process.env);
+  if (!config)return denial(503,'CONTENT_REVIEW_CONFIGURATION_UNAVAILABLE');
   const configured=config.grant as {payload?:{proofEnvelopeId?:unknown;slot?:unknown;expiresAt?:unknown;
     creative?:{tenantId?:unknown;assetId?:unknown;creativeVersion?:unknown;sha256?:unknown}}}|null;
   const g=configured?.payload, c=g?.creative;
@@ -52,12 +45,18 @@ export async function GET(request: Request) {
     return denial(503,'CONTENT_REVIEW_CONFIGURATION_UNAVAILABLE');
   try{
     request.signal.throwIfAborted();
-    // In-memory plan for this receipt check only. No provider or storage operation.
-    const draft={name:'Internal signed creative receipt check',budgetMinor:1,durationDays:1,
-      startTime:new Date(Date.now()+2*60*60*1000).toISOString(),landingUrl:'https://bros.bolehejas.com/',
-      primaryText:'Internal review only',headline:'Signed original',description:'',imageHash:c.sha256.slice(0,32)};
-    const receipt=await verify(scope,token,draft,{assetId:c.assetId,creativeVersion:c.creativeVersion});
-    return Response.json(receipt,{headers});
+    // This receipt checks the signed asset only. It is not a campaign-plan receipt.
+    const grant=await verifyConfiguredCreativeOriginal({env:process.env,scope,assetId:c.assetId,
+      creativeVersion:c.creativeVersion,readOriginal:readContentCreativeOriginal,
+      reauthorize:()=>demandMetaPilotRuntime.authorizeContentDemand(token),now:Date.now});
+    request.signal.throwIfAborted();
+    const m=grant.creative;
+    const reviewDigest=createHash('sha256').update(JSON.stringify(['BROS_DEMAND_SIGNED_ORIGINAL_RECEIPT_V1',
+      scope.tenantId,scope.principalId,grant.proofEnvelopeId,grant.slot,c.assetId,c.creativeVersion,
+      m.sha256,m.approvalEvidenceId,grant.expiresAt])).digest('hex');
+    return Response.json({source:'BROS_DEMAND_CONTENT_CREATIVE_REVIEW',state:'REVIEW_ONLY_NOT_AUTHORIZED',
+      assetId:c.assetId,creativeVersion:c.creativeVersion,mediaSha256:m.sha256,reviewDigest,
+      metaUploadAllowed:false,campaignExecutionAllowed:false},{headers});
   }catch{return denial(403,'CONTENT_REVIEW_PROOF_UNVERIFIED');}
 }
 export const HEAD=handleContentReviewRead;
