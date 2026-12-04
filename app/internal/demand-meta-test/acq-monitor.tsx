@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { parseAcqReport, type AcqMetrics, type AcqObject, type AcqReport } from "@/lib/demand/acq-v3-report";
 import { demandMetaReportingDate } from "@/lib/demand/meta-reporting-date";
+import { dashboardAttention, validAcqWindow } from "@/lib/demand/acq-dashboard";
 import { providerMessages } from "./meta-monitor";
 import { acquisitionAnalytics, attributionHandoff, landingFunnel, reviewAcqFlight } from "@/lib/demand/acq-v3-review";
 import AcqChangeReview from "./acq-change-review";
@@ -16,6 +17,8 @@ const measures = [
   ["spend", "Spend"], ["impressions", "Impressions"], ["reach", "Reach"], ["clicks", "Clicks"],
   ["ctr", "CTR"], ["cpc", "CPC"], ["cpm", "CPM"], ["purchases", "Meta purchases"], ["cpa", "Meta CPA"],
 ] as const;
+const dashboardMeasures = [["spend", "Spend"], ["impressions", "Impressions"], ["reach", "Reach"],
+  ["clicks", "Clicks"], ["purchases", "Meta purchases"], ["cpa", "Meta CPA"]] as const;
 const names = {account: "Account", campaign: "Campaign", adset: "Ad set", ad: "Ad"};
 const statusNames: Record<string, string> = {"1":"Active", "2":"Disabled", "3":"Unsettled", "7":"Pending review",
   "8":"Pending settlement", "9":"In grace period", "100":"Pending closure", "101":"Closed"};
@@ -39,7 +42,11 @@ function followUp(row: AcqObject) {
   return "Review Purchase event coverage and the selected attribution window before making a spend decision.";
 }
 
-export default function AcqMonitor({getToken}: {getToken: () => Promise<string>}) {
+function DeliveryDetails({dashboard, children}: {dashboard: boolean; children: ReactNode}) {
+  return dashboard ? <details className="acq-secondary"><summary>Delivery details and reconciliation</summary>{children}</details> : <>{children}</>;
+}
+
+export default function AcqMonitor({getToken, dashboard = false}: {getToken: () => Promise<string>; dashboard?: boolean}) {
   const lastDay = () => demandMetaReportingDate(new Date(Date.now() - 86400000));
   const [since, setSince] = useState(lastDay);
   const [until, setUntil] = useState(lastDay);
@@ -56,7 +63,7 @@ export default function AcqMonitor({getToken}: {getToken: () => Promise<string>}
     const fields = new FormData(event.currentTarget);
     const from = String(fields.get("since") ?? ""), through = String(fields.get("until") ?? "");
     setSince(from); setUntil(through); setReport(null);
-    if (!from || !through || from > through || through > today || (Date.parse(through) - Date.parse(from)) >= 31 * 86400000) {
+    if (!validAcqWindow(from, through, today)) {
       setMessage(providerMessages.INVALID_REPORTING_WINDOW); return;
     }
     setBusy(true);
@@ -87,21 +94,24 @@ export default function AcqMonitor({getToken}: {getToken: () => Promise<string>}
   const differences = checks.filter(check => check.state === "Differs").length;
   const unknown = checks.filter(check => check.state === "Unknown").length;
   return <section id="demand-monitor" className="demand-toolkit acq-monitor" aria-labelledby="acq-heading">
-    <h2 id="acq-heading" className="demand-tools-title">ACQ-V3 campaign monitor</h2>
+    <h2 id="acq-heading" className="demand-tools-title">{dashboard ? "BROS SELL · ACQ-V3" : "ACQ-V3 campaign monitor"}</h2>
+    {dashboard && <p className="luminous-note">ACQ-V3 is the only campaign connected in this preview. Select a range of up to 31 days in Malaysia time.</p>}
     <form className="acq-dates" onSubmit={refresh}>
-      <label>From (MYT)<input type="date" name="since" required value={since} max={until} disabled={!interactive || busy}
+      <label>From (MYT)<input type="date" name="since" required value={since} max={today} disabled={!interactive || busy}
         onChange={e => {setSince(e.target.value); setReport(null); setMessage("");}} /></label>
-      <label>Through (MYT)<input type="date" name="until" required value={until} min={since} max={today} disabled={!interactive || busy}
+      <label>Through (MYT)<input type="date" name="until" required value={until} max={today} disabled={!interactive || busy}
         onChange={e => {setUntil(e.target.value); setReport(null); setMessage("");}} /></label>
-      <button type="submit" disabled={!interactive || busy}>{busy ? "Reading…" : "Read ACQ-V3"}</button>
+      <button type="submit" disabled={!interactive || busy}>{busy ? "Reading…" : dashboard ? "Load report" : "Read ACQ-V3"}</button>
     </form>
     {message && <p role="status">{message}</p>}
+    {dashboard && !report && !message && <p className="luminous-note">Load the selected dates to see the latest report from Meta.</p>}
     {report && campaign && adset && <>
-      <h3>{campaign.name ?? "ACQ-V3"}</h3>
+      <h3>{dashboard ? "Campaign snapshot" : campaign.name ?? "ACQ-V3"}</h3>
       <p>{delivery(campaign)} · {report.since} to {report.until} MYT{report.until === today ? " · Today is still in progress" : ""}</p>
-      <dl className="acq-metrics">{measures.map(([key, label]) =>
+      <dl className="acq-metrics">{(dashboard ? dashboardMeasures : measures).map(([key, label]) =>
         <div key={key}><dt>{label}</dt><dd>{metric(key, campaign.insights[key])}</dd></div>)}</dl>
-      {campaign.insights.state === "NO_ROWS_NOT_ZERO" && <p>NO_ROWS_NOT_ZERO · Meta returned no campaign row for this window.</p>}
+      {dashboard && <aside className="demand-dashboard-attention" aria-labelledby="demand-attention-heading"><h3 id="demand-attention-heading">What needs attention</h3><p>{dashboardAttention(campaign.insights)}</p></aside>}
+      {!dashboard && campaign.insights.state === "NO_ROWS_NOT_ZERO" && <p>NO_ROWS_NOT_ZERO · Meta returned no campaign row for this window.</p>}
       <h3>Landing-page performance</h3>
       {funnel && <dl className="acq-metrics">
         <div><dt>Link clicks</dt><dd>{metric("linkClicks",funnel.linkClicks)}</dd></div>
@@ -109,7 +119,8 @@ export default function AcqMonitor({getToken}: {getToken: () => Promise<string>}
         <div><dt>Views per link click</dt><dd>{metric("ctr",funnel.viewRate)}</dd></div>
         <div><dt>Cost per landing-page view</dt><dd>{metric("cpc",funnel.costPerView)}</dd></div>
       </dl>}
-      <p>{followUp(campaign)}</p>
+      {!dashboard && <p>{followUp(campaign)}</p>}
+      <DeliveryDetails dashboard={dashboard}>
       <details className="acq-secondary"><summary>Reconcile with GA4 and BCI</summary>
         <p>In BROS SELL Website, select {report.since} through {report.until} and filter Session campaign to <code>{acquisitionAnalytics.campaign}</code> and Session medium to <code>{acquisitionAnalytics.medium}</code>.</p>
         <p>BCI needs a consented checkout reference matched to a paid HitPay order. A settlement also needs its payout reference. Payment and settlement are unverified for this report.</p>
@@ -146,7 +157,8 @@ export default function AcqMonitor({getToken}: {getToken: () => Promise<string>}
         {" "}CPA uses spend divided by reported purchases{campaign.insights.purchaseAction ? " (" + campaign.insights.purchaseAction + ")" : ""}. Merchant settlement requires separate evidence.</p>
       <a download={"ACQ-V3-" + report.since + "-" + report.until + ".json"}
         href={"data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(report,null,2))}>Download dated report</a>
-      <AcqChangeReview key={report.collectedAt} report={report} getToken={getToken} />
+      </DeliveryDetails>
+      {!dashboard && <AcqChangeReview key={report.collectedAt} report={report} getToken={getToken} />}
     </>}
   </section>;
 }

@@ -41,7 +41,7 @@ type Stage = "loading" | "start" | "code" | "ready";
  * The Neon Auth JWT is transient and never rendered, persisted or logged.
  * The browser never receives a Meta access token or Neon connection string.
  */
-export default function DemandMetaTestClient({ creativeReuseAvailable }: { creativeReuseAvailable: boolean }) {
+export default function DemandMetaTestClient({ creativeReuseAvailable, dashboard = false }: { creativeReuseAvailable: boolean; dashboard?: boolean }) {
   const [stage, setStage] = useState<Stage>("loading");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,12 +54,12 @@ export default function DemandMetaTestClient({ creativeReuseAvailable }: { creat
     verifiedSession().then(ok => {
       if (!alive) return;
       setStage(ok ? "ready" : "start");
-      setNotice(ok ? "Approved Neon Auth session found." : "Request an email code to open the ACQ-V3 monitor.");
+      setNotice(ok ? "Signed in." : dashboard ? "Request an email code to open the campaign dashboard." : "Request an email code to open the ACQ-V3 monitor.");
     }).catch(() => {
       if (alive) { setStage("start"); setNotice("Session unavailable. You may request a sign-in code."); }
     });
     return () => { alive = false; };
-  }, []);
+  }, [dashboard]);
 
   useEffect(() => {
     if (cooldown < 1) return;
@@ -93,7 +93,7 @@ export default function DemandMetaTestClient({ creativeReuseAvailable }: { creat
       setCode("");
       if (error || !(await verifiedSession())) throw new Error();
       setStage("ready");
-      setNotice("Verified Neon Auth operator session. Checks are manually initiated.");
+      setNotice("Signed in.");
     } catch {
       setCode("");
       setNotice("Sign-in verification failed. You may request a new code.");
@@ -355,6 +355,52 @@ export default function DemandMetaTestClient({ creativeReuseAvailable }: { creat
     return requestNeonPreviewToken(auth());
   }
 
+  const signInControls = <>
+          {stage === "start" ? (
+            <button type="button" disabled={busy || cooldown > 0} onClick={requestCode}>
+              {cooldown > 0 ? "Resend in " + cooldown + "s" : "Send Neon Auth sign-in code"}
+            </button>
+          ) : null}
+          {stage === "code" ? (
+            <form onSubmit={submitCode} className="auth-form">
+              <label htmlFor="demand-otp">Neon Auth email sign-in code</label>
+              <input id="demand-otp" type="text" inputMode="numeric" autoComplete="one-time-code"
+                pattern="[0-9]{6}" minLength={6} maxLength={6} required
+                value={code} disabled={busy} onChange={e => setCode(e.target.value.replace(/[^0-9]/g, ""))} />
+              <button type="submit" disabled={busy || code.length !== 6}>Sign in securely</button>
+              <button type="button" disabled={busy || cooldown > 0} onClick={requestCode}>Request another code</button>
+            </form>
+          ) : null}
+
+  </>;
+
+  if (dashboard) return (
+    <main className="bros-luminous demand-studio demand-dashboard">
+      <div className="demand-dashboard-wrap">
+        <header className="demand-dashboard-header">
+          <span className="luminous-eyebrow">BROS DEMAND</span>
+          <span className="luminous-product-pill">PRIVATE PREVIEW · READ-ONLY</span>
+        </header>
+        <h1>Campaign overview</h1>
+        <p className="demand-dashboard-lede">Check delivery, spend and landing-page performance before making your next decision.</p>
+        {stage === "ready" ? <>
+          <nav aria-label="DEMAND workspace" className="demand-dashboard-nav">
+            <a href="#demand-monitor">Campaign report</a>
+            <a href="/internal/demand-meta-test">Diagnostics console</a>
+            <button type="button" disabled={busy} onClick={signOut}>Sign out</button>
+          </nav>
+          {notice !== "Signed in." && <p role="status">{notice}</p>}
+          <AcqMonitor getToken={monitorToken} dashboard />
+          <p className="luminous-note">Meta reporting only. Purchases are not verified orders. This dashboard cannot change campaigns or budgets.</p>
+        </> : <section className="luminous-section demand-dashboard-access" aria-labelledby="demand-access-heading">
+          <h2 id="demand-access-heading">Operator sign-in</h2>
+          <p role="status">{notice}</p>
+          <div className="auth-form">{signInControls}</div>
+        </section>}
+      </div>
+    </main>
+  );
+
   return (
     <main className="auth-shell neon-preview-shell bros-luminous demand-studio">
       <section className="auth-card" aria-labelledby="demand-test-heading">
@@ -365,6 +411,7 @@ export default function DemandMetaTestClient({ creativeReuseAvailable }: { creat
           <nav className="luminous-nav" aria-label="DEMAND workspace sections">
             {stage === "ready" ? <a href="#demand-monitor">Meta Ads monitor</a> : null}
             <a href="#demand-tools">Diagnostics & access</a>
+            {stage === "ready" && <a href="/internal/demand">Campaign dashboard</a>}
             {stage === "ready" && <><a href="#demand-campaigns">Historical campaign controls</a>
               <a href="#demand-attribution">CONTENT handoff</a></>}
             {stage === "ready" && creativeReuseAvailable &&
@@ -384,21 +431,7 @@ export default function DemandMetaTestClient({ creativeReuseAvailable }: { creat
           </div>
           <div className="auth-form">
           <button type="button" disabled={busy || stage === "loading"} onClick={checkDenials}>Run no-token HTTP rejection checks</button>
-          {stage === "start" ? (
-            <button type="button" disabled={busy || cooldown > 0} onClick={requestCode}>
-              {cooldown > 0 ? "Resend in " + cooldown + "s" : "Send Neon Auth sign-in code"}
-            </button>
-          ) : null}
-          {stage === "code" ? (
-            <form onSubmit={submitCode} className="auth-form">
-              <label htmlFor="demand-otp">Neon Auth email sign-in code</label>
-              <input id="demand-otp" type="text" inputMode="numeric" autoComplete="one-time-code"
-                pattern="[0-9]{6}" minLength={6} maxLength={6} required
-                value={code} disabled={busy} onChange={e => setCode(e.target.value.replace(/[^0-9]/g, ""))} />
-              <button type="submit" disabled={busy || code.length !== 6}>Sign in securely</button>
-              <button type="button" disabled={busy || cooldown > 0} onClick={requestCode}>Request another code</button>
-            </form>
-          ) : null}
+          {signInControls}
           {stage === "ready" ? (
             <>
               <button type="button" disabled={busy} onClick={() => checkReadOnly("pinned")}>Check signed JWT + pinned ACQ-V2 read-only API</button>

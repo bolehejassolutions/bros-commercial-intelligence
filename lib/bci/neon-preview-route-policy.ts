@@ -11,6 +11,7 @@ const neonPreviewPaths = new Set([
   "/internal/neon-preview",
   "/internal/neon-preview/content-review",
   "/internal/demand-meta-test",
+  "/internal/demand",
   "/api/internal/demand-meta",
   "/api/internal/demand-meta-evidence",
   "/api/internal/demand-meta-diagnosis",
