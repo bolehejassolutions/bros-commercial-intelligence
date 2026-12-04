@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 type Source = {proofEnvelopeId: string; title: string};
-type Image = {src: string; sha256: string; assetId: string; creativeVersion: string};
+type Image = {src: string; sha256: string; assetId: string; creativeVersion: string; proof: string};
 const proofPattern = /^content-instance-script-proof-[a-f0-9]{64}$/;
 const digest = /^[a-f0-9]{64}$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -22,20 +22,20 @@ export default function ContentIntake({getToken}: {getToken: () => Promise<strin
     if (busy) return;
     setBusy(true); setVerified(null); setMessage("");
     try {
-      // Local review fixture only. Never send it to a provider or submit it as a campaign.
-      const draft = {name:"Internal signed creative receipt check",budgetMinor:1,durationDays:1,
-        startTime:new Date(Date.now()+2*60*60*1000).toISOString(),landingUrl:"https://bros.bolehejas.com/",
-        primaryText:"Internal review only",headline:"Signed original",description:"",
-        imageHash:image.sha256.slice(0,32)};
-      const response = await fetch("/api/internal/demand-meta-campaigns", {
-        method:"POST",cache:"no-store",redirect:"error",credentials:"same-origin",
-        headers:{Authorization:"Bearer "+await getToken(),"Content-Type":"application/json"},
-        body:JSON.stringify({action:"review_creative",assetId:image.assetId,creativeVersion:image.creativeVersion,draft}),
+      const query=new URLSearchParams({verify:image.proof,slot:String(slot)});
+      const response = await fetch("/api/internal/neon-content-review?"+query, {
+        method:"GET",cache:"no-store",redirect:"error",credentials:"same-origin",
+        headers:{Authorization:"Bearer "+await getToken()},
       });
       if (!response.ok) {
-        setMessage(response.status===401 ? "Sign in again to verify the receipt." : response.status===503 ?
-          "No signed review is configured in this Preview." :
-          "This image could not be verified. Check that its signed approval is active.");
+        const code=(await response.json().catch(()=>null))?.code;
+        setMessage(response.status===401 ? "Sign in again to verify the receipt." :
+          code==="CONTENT_REVIEW_NOT_APPROVED_FOR_SLOT" ? "This image does not match the signed approval." :
+          code==="CONTENT_REVIEW_APPROVAL_EXPIRED" ? "The signed approval expired." :
+          code==="CONTENT_REVIEW_CONFIGURATION_UNAVAILABLE" ? "The Preview could not load its signed approval." :
+          code==="CONTENT_REVIEW_ACCESS_DENIED" ? "Your session could not verify access to this CONTENT pack." :
+          code==="CONTENT_REVIEW_PROOF_UNVERIFIED" ? "The server found the signed approval but could not verify the receipt." :
+          "The hosted review request could not be completed (HTTP "+response.status+").");
         return;
       }
       const receipt = await response.json();
@@ -83,7 +83,7 @@ export default function ContentIntake({getToken}: {getToken: () => Promise<strin
         const binding = envelope.shotMediaBindings.find((ref: unknown)=>isRecord(ref) && ref.mediaSlot === index+1);
         if (typeof src !== "string" || src.length > 17_000_000 || !src.startsWith("data:image/png;base64,iVBOR") ||
             typeof binding?.sourceSha256 !== "string" || !digest.test(binding.sourceSha256)) throw Error();
-        return {src,sha256:binding.sourceSha256,
+        return {src,sha256:binding.sourceSha256,proof,
           assetId:"content-asset-"+await hexDigest(JSON.stringify([envelope.tenantId,proof,index+1])),
           creativeVersion:"content-version-"+binding.sourceSha256};
       }));
