@@ -30,3 +30,9 @@ test("other and lookalike routes retain Supabase authentication",()=>{
     "/api/internal/demand-meta-pilot?campaign=untrusted"])
     assert.equal(usesNeonPreviewAuthentication(pathname),false,pathname);
 });
+
+test("the standalone dashboard path alone uses DEMAND's Neon sign-in", () => {
+  assert.equal(usesNeonPreviewAuthentication("/internal/demand"), true);
+  assert.equal(usesNeonPreviewAuthentication("/internal/demand/campaigns"), false);
+  assert.equal(usesNeonPreviewAuthentication("/internal/demand-report"), false);
+});

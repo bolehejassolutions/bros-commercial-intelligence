@@ -36,3 +36,10 @@ test("DEMAND opens sign-in on the registered branch origin", () => {
     assert.equal(demandMetaSignInRedirect(host), `https://${trusted}/internal/demand-meta-test`);
   }
 });
+
+test("the dashboard opens on the approved origin without falling back to the diagnostics path", () => {
+  const trusted = "bros-commercial-intelligence-git-e0a70b-bolehejassolutions-8492.vercel.app";
+  assert.equal(demandMetaSignInRedirect(trusted, "/internal/demand"), null);
+  assert.equal(demandMetaSignInRedirect("brosdemand.bolehejas.com", "/internal/demand"),
+    `https://${trusted}/internal/demand`);
+});

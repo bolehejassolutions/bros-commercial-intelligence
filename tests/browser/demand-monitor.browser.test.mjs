@@ -27,7 +27,8 @@ async function prepareFixture(root) {
   const app = join(root, 'app');
   const api = join(app, 'api/internal/demand-meta');
   const campaigns = join(app, 'api/internal/demand-meta-campaigns');
-  await Promise.all([mkdir(api,{recursive:true}), mkdir(campaigns,{recursive:true})]);
+  const dashboard = join(app, 'internal/demand');
+  await Promise.all([mkdir(api,{recursive:true}), mkdir(campaigns,{recursive:true}), mkdir(dashboard,{recursive:true})]);
   await Promise.all([
     writeFile(join(root, 'tsconfig.json'), JSON.stringify({
       extends: join(repo, 'tsconfig.json'),
@@ -45,6 +46,11 @@ async function prepareFixture(root) {
       'import AcqMonitor from "@/app/internal/demand-meta-test/acq-monitor";',
       'const token = async () => "demand.browser.fixture";',
       'export default function Page() { return <><MetaMonitor getToken={token} /><AcqMonitor getToken={token} /></>; }',
+    ].join('\n')),
+    writeFile(join(dashboard, 'page.tsx'), [
+      '"use client";',
+      'import AcqMonitor from "@/app/internal/demand-meta-test/acq-monitor";',
+      'export default function Page() { return <AcqMonitor dashboard getToken={async () => "demand.browser.fixture"} />; }',
     ].join('\n')),
     cp(join(repo, 'app/api/internal/demand-meta/route.ts'), join(api, 'route.ts')),
     cp(join(repo, 'app/api/internal/demand-meta-campaigns/route.ts'), join(campaigns, 'route.ts')),
@@ -246,6 +252,36 @@ test('DEMAND browser displays and copies validated reports and withholds invalid
     assert.equal(await manual.count(), 0);
     assert.equal(await followUp.count(), 0);
     assert.equal(await monitor.getByRole('link', { name: 'Download report and next action' }).count(), 0);
+    await page.setViewportSize({width: 390, height: 844});
+    await page.goto(origin + '/internal/demand');
+    const dashboard = page.getByRole('region', {name: 'BROS SELL · ACQ-V3'});
+    const load = dashboard.getByRole('button', {name: 'Load report'});
+    await dashboard.locator('button[type="submit"]:enabled').waitFor();
+    const queryDashboard = async day => {
+      const date = dashboard.getByLabel('From (MYT)');
+      const end = dashboard.getByLabel('Through (MYT)');
+      // End date may be changed first, including with a native picker commit.
+      await end.evaluate((input, value) => { input.value = value; }, day);
+      await date.evaluate((input, value) => { input.value = value; }, day);
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url() === `${origin}${routePath}?view=acq-v3&since=${day}&until=${day}`),
+        load.click(),
+      ]);
+      assert.equal(response.status(), 200, await response.text());
+      assert.equal(response.request().method(), 'GET');
+    };
+    await queryDashboard('2025-03-09');
+    await dashboard.getByRole('heading', {name: 'What needs attention'}).waitFor();
+    await dashboard.getByText(/^RM\s*12\.34$/).first().waitFor();
+    assert.equal(await dashboard.getByText('Rehearse a campaign change', {exact:true}).count(), 0);
+    assert.equal(await dashboard.getByRole('heading', {name:'Current delivery settings'}).isVisible(), false);
+    await dashboard.getByText('Delivery details and reconciliation', {exact:true}).click();
+    await dashboard.getByRole('heading', {name:'Current delivery settings'}).waitFor();
+    await queryDashboard('2025-03-02');
+    await dashboard.getByText(/Meta returned no data for these dates/).waitFor();
+    assert.equal(await dashboard.locator('.acq-metrics').first().getByText('Unknown', {exact:true}).count(), 6);
+    assert.equal(await dashboard.locator('.acq-metrics').first().getByText(/^RM\s*0\.00$/).count(), 0);
+
   } catch (error) {
     t.diagnostic(output);
     throw error;

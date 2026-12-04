@@ -12,7 +12,7 @@ export function acqFixture(url: URL): Record<string, unknown> {
     if (url.searchParams.get("level") !== item.kind || url.searchParams.get("limit") !== "2") throw Error("Unexpected report scope");
     const {since,until} = JSON.parse(url.searchParams.get("time_range")!);
     const zero = id === ACQ_V3.ads[1];
-    if (id === ACQ_V3.ads[2]) return {data: []};
+    if (id === ACQ_V3.ads[2] || (item.kind === "campaign" && since === "2025-03-02")) return {data: []};
     return {data: [{...common,...(item.kind === "account" ? {} : {[item.kind + "_id"]: id}),account_currency:"MYR",
       date_start:since, date_stop:until,spend:zero ? "0" : "12.34", impressions:"100",reach:"88",clicks:"2",
       ctr:"2.0",cpc:zero ? "0" : "6.17",cpm:zero ? "0" : "123.4",actions: [
