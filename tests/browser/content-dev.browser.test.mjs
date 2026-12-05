@@ -508,7 +508,7 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     const secondRun = await runWorker(process.execPath, commandArgs, {env});
     assert.deepEqual(JSON.parse(secondRun.stdout), {jobId: acceptedJob, state: 'unavailable'});
     const durable = await admin.query(`
-      SELECT j.id, j.attempts, j.status, i.title, i.body->'provenance'->>'source' AS provenance
+      SELECT j.id, j.attempts, j.status, i.id AS item_id, i.title, i.body->'provenance'->>'source' AS provenance
         FROM content_dev.generation_jobs j
         JOIN content_dev.content_items i ON i.campaign_id=j.campaign_id AND i.tenant_id=j.tenant_id
           AND i.body->'provenance'->>'job_id'=j.id::text
@@ -619,6 +619,26 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     const recoveredReceiptRead = await ownerContext.request.get(draftReadUrl);
     assert.equal(recoveredReceiptRead.status(), 200, 'reauthenticated owner can recover the same draft receipt');
     assert.deepEqual((await recoveredReceiptRead.json()).data.campaigns.map(row => row.id), [initialReceipt.id]);
+
+    // Close the fixture journey: after session loss and re-authentication,
+    // export this actual job's campaign, not the separately seeded campaign.
+    const jobExportDownload = page.waitForEvent('download');
+    await savedDraft.getByRole('button', {name: 'Eksport teks dan metadata kempen ' + newDraft}).click();
+    const jobExportPath = await (await jobExportDownload).path();
+    const jobExport = JSON.parse(await readFile(jobExportPath, 'utf8'));
+    assert.equal(jobExport.format, 'bros-content-campaign-handoff-v1');
+    assert.equal(jobExport.workspace_id, workspaceId);
+    assert.equal(jobExport.campaign.id, initialReceipt.id);
+    assert.deepEqual(jobExport.campaign.strategy, persisted.strategy);
+    assert.deepEqual(jobExport.content_items.map(item => item.id).sort(), durable.rows.map(item => item.item_id).sort());
+    assert.ok(jobExport.content_items.every(item => item.campaign_id === initialReceipt.id));
+    const jobItemIds = new Set(jobExport.content_items.map(item => item.id));
+    assert.equal(jobExport.scenes.length, plan.scenes.length);
+    assert.ok(jobExport.scenes.every(scene => jobItemIds.has(scene.content_item_id)));
+    assert.ok(jobExport.scenes.some(scene => scene.scene_number === 101 &&
+      scene.visual_prompt === 'Sambungan babak ujian 101'));
+    assert.equal(jobExport.media_verified, false);
+    assert.equal(jobExport.publication_verified, false);
     // Prove the seven persisted layers remain accessible after session expiry,
     // re-authentication and pagination, rather than trusting the initial render.
     const recoveredCampaign = page.getByRole('article').filter({
