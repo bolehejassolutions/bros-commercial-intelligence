@@ -333,6 +333,16 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     assert.equal(handoff.media_verified, false);
     assert.equal(handoff.publication_verified, false);
     await campaign.getByText('Visual: Sambungan babak ujian 101', {exact: true}).waitFor();
+    await ownerContext.grantPermissions(['clipboard-read','clipboard-write'], {origin});
+    await campaign.getByText('Pek Google Flow (draf)', {exact: true}).click();
+    await campaign.getByRole('button', {name: 'Lihat teks', exact: true}).click();
+    const flowText = await campaign.getByLabel('Teks pek Google Flow').inputValue();
+    assert.match(flowText, /BABAK 1 \| 5s sasaran[\s\S]*Dialog: Bila patut saya datang lagi\?/);
+    assert.ok(flowText.indexOf('BABAK 1 |') < flowText.indexOf('BABAK 101 |'));
+    await campaign.getByRole('button', {name: 'Salin pek Google Flow', exact: true}).click();
+    await campaign.getByText('Pek disalin.', {exact: false}).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), flowText);
+
     await campaign.getByText('Sediakan arahan visual', {exact: true}).click();
     const presetSelect = campaign.getByRole('combobox', {name: 'Gaya visual', exact: true});
     await presetSelect.waitFor();
