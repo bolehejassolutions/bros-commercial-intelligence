@@ -25,6 +25,7 @@ on:
       - 'lib/content/neon-content-write-bundle-children.ts'
       - 'lib/content/neon-content-dev-fixture-job.ts'
       - 'lib/content/neon-content-job-submitter-server.ts'
+      - 'lib/content/neon-content-hosted-db-config.ts'
       - 'lib/content/neon-content-generation-job-*.ts'
       - 'lib/content/neon-content-restricted-adapters.ts'
       - 'lib/content/neon-content-workspace-reader.ts'
@@ -61,6 +62,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Verify isolated hosted CONTENT configuration without a database
+        run: node --test tests/postgres/content-hosted-db-config.test.mjs
       - name: Install project and isolated browser test dependencies
         run: npm install --ignore-scripts --no-package-lock --no-save playwright@1.62.1
       - name: Install Chromium for local CONTENT acceptance
