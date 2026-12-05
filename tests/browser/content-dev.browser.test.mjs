@@ -341,6 +341,13 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     assert.ok(flowText.indexOf('BABAK 1 |') < flowText.indexOf('BABAK 101 |'));
     await campaign.getByRole('button', {name: 'Salin pek Google Flow', exact: true}).click();
     await campaign.getByText('Pek disalin.', {exact: false}).waitFor();
+    await campaign.getByLabel('Babak', {exact: true}).selectOption('101');
+    await campaign.getByRole('button', {name: 'Salin babak ini', exact: true}).click();
+    await campaign.getByText('Babak 101 disalin.', {exact: false}).waitFor();
+    const sceneClipboard = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(sceneClipboard, /ARAHAN UMUM[\s\S]*BABAK 101 \|/);
+    assert.doesNotMatch(sceneClipboard, /BABAK 1 \|/);
+    await campaign.getByRole('button', {name: 'Salin pek Google Flow', exact: true}).click();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), flowText);
 
     await campaign.getByText('Sediakan arahan visual', {exact: true}).click();

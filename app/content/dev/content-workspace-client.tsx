@@ -24,7 +24,7 @@ import {buildContentCampaignBrief} from '@/lib/content/neon-content-campaign-bri
 import {buildContentBusinessProfile} from '@/lib/content/neon-content-business-profile';
 import {buildContentPublishPreview} from '@/lib/content/neon-content-publish-preview';
 import {buildContentCampaignHandoff} from '@/lib/content/neon-content-campaign-handoff';
-import {buildContentFlowPack} from '@/lib/content/neon-content-flow-pack';
+import {buildContentFlowPackDraft} from '@/lib/content/neon-content-flow-pack';
 import {parseContentWorkspaceIndex} from '@/lib/content/neon-content-workspace-index-response';
 import {parseContentWorkspaceDetail} from '@/lib/content/neon-content-workspace-detail-response';
 import {contentWorkspaceReadError} from '@/lib/content/neon-content-workspace-http-error';
@@ -438,7 +438,7 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
         allowSubmission={jobSubmissionEnabled} onExpired={invalidateExpiredDraftSession}
         onReloadCampaign={()=>setRefresh(value=>value+1)}/>}
        <CampaignLayers campaign={c} content={scopedItems}/>
-       <ContentFlowPack key={selected+'-'+c.id} pack={buildContentFlowPack(selected,c,scopedItems.map(row=>row.item),scopedItems.flatMap(row=>row.scenes))}/>
+       <ContentFlowPack key={selected+'-'+c.id} pack={buildContentFlowPackDraft(selected,c,scopedItems.map(row=>row.item),scopedItems.flatMap(row=>row.scenes))}/>
        <ContentCreativeDraft businessDna={detailLoad.data.workspace.business_dna} campaign={c}/>
       </article>})}</div>}
      {(pageCursors.length>0||(detailLoad.status==='ready'&&detailLoad.data.nextCursor))&&<nav aria-label="Halaman kempen" style={{display:'flex',gap:10,marginTop:14}}>

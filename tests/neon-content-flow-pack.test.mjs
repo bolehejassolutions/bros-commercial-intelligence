@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildContentFlowPack} from '../lib/content/neon-content-flow-pack.ts';
+import {buildContentFlowPack,buildContentFlowPackDraft} from '../lib/content/neon-content-flow-pack.ts';
 
 const workspace='workspace';
 const campaign={id:'campaign',workspace_id:workspace,product_service:'Servis basikal',private_note:'NO_PRIVATE_FIELDS'};
@@ -30,4 +30,15 @@ test('does not export incomplete or ambiguous video packs',()=>{
   [[item],[{...one,visual_prompt:' '}]],[[item,{...item,id:'second-video'}],[one]],
  ])assert.equal(buildContentFlowPack(workspace,campaign,items,scenes),null);
  assert.equal(buildContentFlowPack('other-workspace',campaign,[item],[one]),null);
+});
+
+test('builds one selected scene prompt with shared context and no neighboring scenes',()=>{
+ const draft=buildContentFlowPackDraft(workspace,campaign,[item],[two,one]);
+ assert.deepEqual(draft.clips.map(({number,duration})=>[number,duration]),[[1,5.5],[2,3]]);
+ assert.match(draft.clips[0].text,/Servis basikal[\s\S]*logo rasmi[\s\S]*BABAK 1[\s\S]*Apron hitam/);
+ assert.doesNotMatch(draft.clips[0].text,/BABAK 2|Ini tarikhnya/);
+ assert.match(draft.clips[1].text,/BABAK 2[\s\S]*Ini tarikhnya/);
+ assert.doesNotMatch(draft.clips[1].text,/BABAK 1|Dah semak/);
+ assert.equal(draft.text,buildContentFlowPack(workspace,campaign,[item],[two,one]));
+ assert.equal(buildContentFlowPackDraft(workspace,campaign,[item],[two]),null);
 });
