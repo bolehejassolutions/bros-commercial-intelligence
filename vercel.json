@@ -4,10 +4,14 @@
       "work/content-dev-authenticated-parity-20261112": false,
       "work/content-dev-recovery-integration-20261113": false,
       "work/content-draft-retry-after-reload-20261113": false,
-      "work/content-draft-readback-by-receipt-20261113": false
+      "work/content-draft-readback-by-receipt-20261113": false,
+      "fix/content-dev-submit-scope-20261204": false
     }
   },
   "crons": [
-    { "path": "/api/cron/operator", "schedule": "0 0 * * *" }
+    {
+      "path": "/api/cron/operator",
+      "schedule": "0 0 * * *"
+    }
   ]
 }

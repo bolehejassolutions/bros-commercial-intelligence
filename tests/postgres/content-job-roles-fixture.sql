@@ -6,7 +6,8 @@ CREATE ROLE content_dev_job_worker_v2 LOGIN NOINHERIT PASSWORD :'worker_password
 GRANT USAGE ON SCHEMA bci_dev,content_dev TO content_dev_job_writer_v2,content_dev_job_worker_v2;
 GRANT SELECT ON bci_dev.tenant_memberships,content_dev.workspaces,content_dev.campaigns,content_dev.generation_jobs
  TO content_dev_job_writer_v2,content_dev_job_worker_v2;
-GRANT INSERT ON content_dev.generation_jobs TO content_dev_job_writer_v2;
+GRANT INSERT (tenant_id,campaign_id,requested_by,idempotency_key,status,attempts)
+ ON content_dev.generation_jobs TO content_dev_job_writer_v2;
 GRANT UPDATE(status,attempts,claimed_at,completed_at,error_code) ON content_dev.generation_jobs TO content_dev_job_worker_v2;
 -- A submitter only needs scoped child existence to protect an existing draft.
 GRANT SELECT(tenant_id,campaign_id) ON content_dev.content_items TO content_dev_job_writer_v2;

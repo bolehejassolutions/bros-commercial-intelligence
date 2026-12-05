@@ -5,7 +5,7 @@ import pg from 'pg';
 import {createPooledContentJobSubmitter} from '../../lib/content/neon-content-generation-job-atomic-submission.ts';
 import {createContentJobPost} from '../../lib/content/neon-content-generation-job-submission-http.ts';
 import {processContentFixtureJob} from '../../lib/content/neon-content-dev-fixture-job.ts';
-import {createRestrictedContentJobDb} from '../../lib/content/neon-content-generation-job-restricted-db.ts';
+import {createRestrictedContentJobDb, restrictedContentJobTransaction} from '../../lib/content/neon-content-generation-job-restricted-db.ts';
 import {claimContentJob, finishContentJob, reclaimExpiredContentJob} from '../../lib/content/neon-content-generation-job-lifecycle.ts';
 
 function disposablePool(variable, role) {
@@ -122,4 +122,28 @@ test('pre-existing campaign strategy or child-only creative prevents new submiss
   }
   const {rowCount} = await admin.query('SELECT id FROM content_dev.generation_jobs WHERE campaign_id IN ($1,$2)',[first,second]);
   assert.equal(rowCount,0);
+});
+
+test('submitter requires exactly the six reviewed INSERT column grants', async () => {
+  const tx = restrictedContentJobTransaction({pool:writer,purpose:'submit',tenantId,principal});
+  const check = () => tx(async () => true);
+  const denied = {message:'CONTENT job database posture denied'};
+  assert.equal(await check(), true);
+  const changes = [
+    ['REVOKE INSERT (attempts) ON content_dev.generation_jobs FROM content_dev_job_writer_v2',
+      'GRANT INSERT (attempts) ON content_dev.generation_jobs TO content_dev_job_writer_v2'],
+    ['GRANT INSERT (created_at) ON content_dev.generation_jobs TO content_dev_job_writer_v2',
+      'REVOKE INSERT (created_at) ON content_dev.generation_jobs FROM content_dev_job_writer_v2'],
+    ['GRANT INSERT ON content_dev.generation_jobs TO content_dev_job_writer_v2',
+      // A table-level REVOKE also clears the corresponding per-column grants in PostgreSQL.
+      `REVOKE INSERT ON content_dev.generation_jobs FROM content_dev_job_writer_v2;
+       GRANT INSERT (tenant_id,campaign_id,requested_by,idempotency_key,status,attempts)
+        ON content_dev.generation_jobs TO content_dev_job_writer_v2`],
+  ];
+  for (const [apply,restore] of changes) {
+    await admin.query(apply);
+    try { await assert.rejects(check(),denied); }
+    finally { await admin.query(restore); }
+    assert.equal(await check(),true);
+  }
 });
