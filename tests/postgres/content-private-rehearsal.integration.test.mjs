@@ -1,10 +1,15 @@
 // Disposable rehearsal only. Never imported by the app or deployed.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { betterAuth } from 'better-auth';
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { admin } from 'better-auth/plugins';
+import { getMigrations } from 'better-auth/db/migration';
 import { createContentPrivateRehearsalBoundary } from '../../lib/content/content-private-rehearsal-boundary.mjs';
 
 const origin = 'https://content-private-rehearsal.invalid';
@@ -130,4 +135,84 @@ test('rehearsal route defaults to no access outside enabled Preview', async t =>
     assert.equal(await f.principal(request('/content/dev')), null);
     assert.equal(f.counts().session, 0);
   }
+});
+
+test('disk-backed rehearsal preserves sessions across fresh adapters and revokes them across instances', async t => {
+  // Always use a new, process-owned scratch file. Do not consume any runtime
+  // database configuration, network endpoint, hosted identity or secret.
+  const dir = await mkdtemp(join(tmpdir(), 'content-private-rehearsal-'));
+  const filename = join(dir, 'synthetic-auth.sqlite');
+  const secret = randomBytes(48).toString('hex');
+  const open = new Set();
+  const close = database => {
+    database.close();
+    open.delete(database);
+  };
+  t.after(async () => {
+    for (const database of open) close(database);
+    await rm(dir, { recursive: true, force: true });
+  });
+  const instance = () => {
+    const database = new DatabaseSync(filename);
+    open.add(database);
+    const options = {
+      baseURL: origin,
+      secret,
+      database,
+      emailAndPassword: { enabled: true, disableSignUp: true },
+      // Revocation must never depend on a cached client session.
+      session: { cookieCache: { enabled: false } },
+      plugins: [admin()],
+    };
+    const auth = betterAuth(options);
+    const boundary = createContentPrivateRehearsalBoundary({
+      target: 'preview', enabled: true, expectedOrigin: origin, expectedDeploymentId: deploymentId, deploymentId,
+    }, {
+      handleAuth: req => auth.handler(req),
+      readIdentity: async req => (await auth.api.getSession({ headers: req.headers }))?.user ?? null,
+      readMembership: async id => {
+        const row = database.prepare('SELECT auth_user_id, email, principal_id, active FROM rehearsal_membership WHERE auth_user_id = ?').get(id);
+        return row && { active: row.active === 1, authUserId: row.auth_user_id, email: row.email, principalId: row.principal_id };
+      },
+    });
+    return { database, options, auth, route: boundary.auth, principal: boundary.principal };
+  };
+  const bootstrap = async f => {
+    await (await getMigrations(f.options)).runMigrations();
+    f.database.exec('CREATE TABLE rehearsal_membership (auth_user_id TEXT PRIMARY KEY, email TEXT NOT NULL, principal_id TEXT NOT NULL, active INTEGER NOT NULL CHECK (active IN (0, 1))) STRICT');
+  };
+  const first = instance();
+  await bootstrap(first);
+  const password = randomBytes(24).toString('hex');
+  const signup = await first.auth.handler(request('/api/auth/sign-up/email', { name: 'Synthetic Operator', email: approvedEmail, password }));
+  assert.equal((await signup.json()).code, 'EMAIL_PASSWORD_SIGN_UP_DISABLED');
+  assert.equal(first.database.prepare('SELECT COUNT(*) AS n FROM "user"').get().n, 0);
+  const { user } = await first.auth.api.createUser({ body: { name: 'Synthetic Operator', email: approvedEmail, password, role: 'user' } });
+  first.database.prepare('INSERT INTO rehearsal_membership VALUES (?, ?, ?, 1)').run(user.id, approvedEmail, syntheticPrincipal);
+  const cookie = await signIn(first, approvedEmail, password);
+  const admission = request('/content/dev', undefined, { cookie });
+  const readSession = request('/api/auth/get-session', undefined, { cookie });
+  assert.equal(await first.principal(admission), syntheticPrincipal);
+  close(first.database);
+
+  const restarted = instance();
+  assert.equal(await restarted.principal(admission), syntheticPrincipal);
+  const peer = instance();
+  peer.database.prepare('UPDATE rehearsal_membership SET active = 0 WHERE auth_user_id = ?').run(user.id);
+  assert.equal((await (await restarted.route(readSession)).json()).user.id, user.id);
+  assert.equal(await restarted.principal(admission), null, 'membership revoked on peer must be seen despite valid cookie');
+  assert.equal((await peer.route(request('/api/auth/sign-out', {}, { cookie }))).status, 200);
+  assert.equal(await (await restarted.route(readSession)).json(), null, 'sign-out on peer invalidates the persisted token');
+  const tokenAtTeardown = await signIn(peer, approvedEmail, password);
+  const teardownRequest = request('/api/auth/get-session', undefined, { cookie: tokenAtTeardown });
+  assert.equal((await (await peer.route(teardownRequest)).json()).user.id, user.id);
+  close(peer.database);
+  close(restarted.database);
+  await rm(filename);
+  await assert.rejects(stat(filename), { code: 'ENOENT' });
+  const empty = instance();
+  await bootstrap(empty);
+  assert.equal(await (await empty.route(teardownRequest)).json(), null, 'discarding the synthetic store invalidates an active token');
+  assert.equal(empty.database.prepare('SELECT COUNT(*) AS n FROM "user"').get().n, 0);
+  assert.equal(empty.database.prepare('SELECT COUNT(*) AS n FROM rehearsal_membership').get().n, 0);
 });
