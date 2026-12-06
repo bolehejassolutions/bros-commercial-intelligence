@@ -152,7 +152,7 @@ test('disk-backed rehearsal preserves sessions across fresh adapters and revokes
     for (const database of open) close(database);
     await rm(dir, { recursive: true, force: true });
   });
-  const instance = () => {
+  const instance = async ({ initialize = false } = {}) => {
     const database = new DatabaseSync(filename);
     open.add(database);
     const options = {
@@ -164,6 +164,10 @@ test('disk-backed rehearsal preserves sessions across fresh adapters and revokes
       session: { cookieCache: { enabled: false } },
       plugins: [admin()],
     };
+    if (initialize) {
+      await (await getMigrations(options)).runMigrations();
+      database.exec('CREATE TABLE rehearsal_membership (auth_user_id TEXT PRIMARY KEY, email TEXT NOT NULL, principal_id TEXT NOT NULL, active INTEGER NOT NULL CHECK (active IN (0, 1))) STRICT');
+    }
     const auth = betterAuth(options);
     const boundary = createContentPrivateRehearsalBoundary({
       target: 'preview', enabled: true, expectedOrigin: origin, expectedDeploymentId: deploymentId, deploymentId,
@@ -175,14 +179,9 @@ test('disk-backed rehearsal preserves sessions across fresh adapters and revokes
         return row && { active: row.active === 1, authUserId: row.auth_user_id, email: row.email, principalId: row.principal_id };
       },
     });
-    return { database, options, auth, route: boundary.auth, principal: boundary.principal };
+    return { database, auth, route: boundary.auth, principal: boundary.principal };
   };
-  const bootstrap = async f => {
-    await (await getMigrations(f.options)).runMigrations();
-    f.database.exec('CREATE TABLE rehearsal_membership (auth_user_id TEXT PRIMARY KEY, email TEXT NOT NULL, principal_id TEXT NOT NULL, active INTEGER NOT NULL CHECK (active IN (0, 1))) STRICT');
-  };
-  const first = instance();
-  await bootstrap(first);
+  const first = await instance({ initialize: true });
   const password = randomBytes(24).toString('hex');
   const signup = await first.auth.handler(request('/api/auth/sign-up/email', { name: 'Synthetic Operator', email: approvedEmail, password }));
   assert.equal((await signup.json()).code, 'EMAIL_PASSWORD_SIGN_UP_DISABLED');
@@ -195,9 +194,9 @@ test('disk-backed rehearsal preserves sessions across fresh adapters and revokes
   assert.equal(await first.principal(admission), syntheticPrincipal);
   close(first.database);
 
-  const restarted = instance();
+  const restarted = await instance();
   assert.equal(await restarted.principal(admission), syntheticPrincipal);
-  const peer = instance();
+  const peer = await instance();
   peer.database.prepare('UPDATE rehearsal_membership SET active = 0 WHERE auth_user_id = ?').run(user.id);
   assert.equal((await (await restarted.route(readSession)).json()).user.id, user.id);
   assert.equal(await restarted.principal(admission), null, 'membership revoked on peer must be seen despite valid cookie');
@@ -210,8 +209,7 @@ test('disk-backed rehearsal preserves sessions across fresh adapters and revokes
   close(restarted.database);
   await rm(filename);
   await assert.rejects(stat(filename), { code: 'ENOENT' });
-  const empty = instance();
-  await bootstrap(empty);
+  const empty = await instance({ initialize: true });
   assert.equal(await (await empty.route(teardownRequest)).json(), null, 'discarding the synthetic store invalidates an active token');
   assert.equal(empty.database.prepare('SELECT COUNT(*) AS n FROM "user"').get().n, 0);
   assert.equal(empty.database.prepare('SELECT COUNT(*) AS n FROM rehearsal_membership').get().n, 0);
