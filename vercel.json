@@ -6,7 +6,9 @@
       "work/content-draft-retry-after-reload-20261113": false,
       "work/content-draft-readback-by-receipt-20261113": false,
       "fix/content-dev-submit-scope-20261204": false,
-      "fix/content-private-auth-20261206": false
+      "fix/content-private-auth-20261206": false,
+      "work/content-flow-pack-20261205": false,
+      "integration/content-release-rehearsal-20261206": false
     }
   },
   "crons": [
