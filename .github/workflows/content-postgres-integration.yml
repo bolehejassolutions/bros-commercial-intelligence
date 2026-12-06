@@ -14,6 +14,7 @@ on:
       - 'lib/content/neon-content-business-profile.ts'
       - 'docs/sql-proposals/CONTENT_DEV_GENERATED_OUTPUT_WRITER_V1_NOT_APPLIED.sql'
       - 'docs/sql-proposals/CONTENT_ISOLATED_HOSTED_JOB_REVIEW_ONLY.sql'
+      - 'docs/sql-proposals/CONTENT_HOSTED_ACCESS_PREFLIGHT.sql'
       - 'docs/sql-proposals/CONTENT_DEV_IMPORT_LINEAGE_PREFLIGHT.sql'
       - 'lib/content/neon-content-generated-output-writer.ts'
       - 'lib/content/neon-content-replay-integrity.ts'
@@ -159,7 +160,11 @@ jobs:
           CREATE ROLE content_dev_job_plan_worker_v1 NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
           CREATE ROLE content_dev_reader_v2 NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
           SQL
+          preflight() { psql_local -At -F '|' -f docs/sql-proposals/CONTENT_HOSTED_ACCESS_PREFLIGHT.sql; }
+          # Catalog-only check must stop a pre-migration rehearsal, then see the exact staged grants.
+          test "$(preflight)" = 'NOT_READY|t|t|t|f|f|f'
           psql_local -f docs/sql-proposals/CONTENT_ISOLATED_HOSTED_JOB_REVIEW_ONLY.sql
+          test "$(preflight)" = 'READY_FOR_ACCESS_REVIEW|t|t|t|t|t|t'
           test "$(psql_local -Atqc "SELECT count(*) FROM pg_roles WHERE rolname IN ('content_dev_job_writer_v2','content_dev_job_plan_worker_v1','content_dev_reader_v2') AND NOT rolcanlogin")" = 3
           # Test-only temporary logins on 127.0.0.1; managed review SQL never enables them.
           writer_pass="$(openssl rand -hex 32)"
