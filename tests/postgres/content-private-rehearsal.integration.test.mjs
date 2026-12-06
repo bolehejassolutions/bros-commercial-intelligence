@@ -5,13 +5,15 @@ import { test } from 'node:test';
 import { betterAuth } from 'better-auth';
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { admin } from 'better-auth/plugins';
+import { createContentPrivateRehearsalBoundary } from '../../lib/content/content-private-rehearsal-boundary.mjs';
 
 const origin = 'https://content-private-rehearsal.invalid';
 const approvedEmail = 'content-rehearsal-operator@example.test';
 const otherEmail = 'content-rehearsal-unbound@example.test';
-const missing = () => new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
+const deploymentId = 'dpl_ContentSyntheticRehearsal';
+const syntheticPrincipal = '5e78916a-f47b-444e-b565-ef8c8e9d276f';
 
-async function fixture(t, { target = 'preview', enabled = true } = {}) {
+async function fixture(t, config = {}) {
   const store = { user: [], account: [], session: [], verification: [] };
   const auth = betterAuth({
     baseURL: origin,
@@ -20,21 +22,26 @@ async function fixture(t, { target = 'preview', enabled = true } = {}) {
     emailAndPassword: { enabled: true, disableSignUp: true },
     plugins: [admin()],
   });
-  let open = true;
+  let active = true;
   let memberId = null;
+  let membershipUnavailable = false;
   const dispose = () => {
-    open = false;
+    active = false;
     memberId = null;
     for (const rows of Object.values(store)) rows.length = 0;
   };
   t.after(dispose);
-  const admits = (request) => {
-    if (!open || target !== 'preview' || enabled !== true) return false;
-    const u = new URL(request.url);
-    if (u.origin !== origin || u.search) return false;
-    const from = request.headers.get('origin');
-    return request.method === 'POST' ? from === origin : !from || from === origin;
-  };
+  const boundary = createContentPrivateRehearsalBoundary(
+    { target: 'preview', enabled: true, expectedOrigin: origin, expectedDeploymentId: deploymentId, deploymentId, ...config },
+    {
+      handleAuth: request => auth.handler(request),
+      readIdentity: async request => (await auth.api.getSession({ headers: request.headers }))?.user ?? null,
+      readMembership: async id => {
+        if (membershipUnavailable) throw Error('Synthetic membership lookup unavailable');
+        return id === memberId ? { active, authUserId: id, email: approvedEmail, principalId: syntheticPrincipal } : null;
+      },
+    },
+  );
   return {
     counts: () => Object.fromEntries(Object.entries(store).map(([key, rows]) => [key, rows.length])),
     dispose,
@@ -46,19 +53,10 @@ async function fixture(t, { target = 'preview', enabled = true } = {}) {
       return password;
     },
     direct: (request) => auth.handler(request),
-    async route(request) {
-      if (!admits(request)) return missing();
-      const path = new URL(request.url).pathname;
-      const allowed = (['GET', 'POST'].includes(request.method) && path === '/api/auth/get-session') ||
-        (request.method === 'POST' && ['/api/auth/sign-in/email', '/api/auth/sign-out'].includes(path));
-      return allowed ? auth.handler(request) : missing();
-    },
-    async principal(request) {
-      if (request.method !== 'GET' || !admits(request) ||
-        new URL(request.url).pathname !== '/content/dev') return null;
-      const session = await auth.api.getSession({ headers: request.headers });
-      return memberId && session?.user?.id === memberId && session.user.email === approvedEmail ? memberId : null;
-    },
+    route: boundary.auth,
+    principal: boundary.principal,
+    revoke: () => { active = false; },
+    setMembershipUnavailable: unavailable => { membershipUnavailable = unavailable; },
   };
 }
 
@@ -100,7 +98,11 @@ test('rehearsal admits only the bound identity and revokes sessions on sign-out 
   const access = cookie => request('/content/dev', undefined, { cookie });
   const session = async cookie => (await f.route(request('/api/auth/get-session', undefined, { cookie }))).json();
   assert.equal((await session(ownerCookie)).user.email, approvedEmail);
-  assert.ok(await f.principal(access(ownerCookie)));
+  assert.equal(await f.principal(access(ownerCookie)), syntheticPrincipal);
+  f.setMembershipUnavailable(true);
+  assert.equal(await f.principal(access(ownerCookie)), null);
+  f.setMembershipUnavailable(false);
+  assert.equal(await f.principal(access(ownerCookie)), syntheticPrincipal);
   assert.equal((await session(otherCookie)).user.email, otherEmail);
   assert.equal(await f.principal(access(otherCookie)), null);
   assert.equal(await f.principal(access('')), null);
@@ -108,15 +110,21 @@ test('rehearsal admits only the bound identity and revokes sessions on sign-out 
   assert.equal(await session(ownerCookie), null);
   assert.equal(await f.principal(access(ownerCookie)), null);
   assert.equal(f.counts().session, 1);
+  const newCookie = await signIn(f, approvedEmail, password);
+  assert.equal(await f.principal(access(newCookie)), syntheticPrincipal);
+  f.revoke();
+  assert.equal((await session(newCookie)).user.email, approvedEmail);
+  assert.equal(await f.principal(access(newCookie)), null);
 
   f.dispose();
   assert.deepEqual(f.counts(), { user: 0, account: 0, session: 0, verification: 0 });
   assert.equal(await f.principal(access(otherCookie)), null);
-  assert.equal((await f.route(request('/api/auth/get-session', undefined, { cookie: otherCookie }))).status, 404);
+  assert.equal(await session(otherCookie), null);
 });
 
 test('rehearsal route defaults to no access outside enabled Preview', async t => {
-  for (const config of [{ target: 'production' }, { target: 'preview', enabled: false }, { target: 'development' }]) {
+  for (const config of [{ target: 'production' }, { target: 'preview', enabled: false }, { target: 'development' }, { deploymentId: 'dpl_Wrong' },
+    { deploymentId: undefined }, { expectedOrigin: origin + '/' }, { expectedOrigin: 'http://insecure.invalid' }]) {
     const f = await fixture(t, config);
     assert.equal((await f.route(request('/api/auth/get-session'))).status, 404);
     assert.equal(await f.principal(request('/content/dev')), null);
