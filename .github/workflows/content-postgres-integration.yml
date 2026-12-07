@@ -121,6 +121,7 @@ jobs:
           # The integration suites share the disposable database; avoid inter-file
           # concurrency so their tenant row-count assertions remain reliable.
           node --test --test-concurrency=1 tests/postgres/*.integration.test.mjs
+          node --test tests/neon-content-migration-dry-run.test.mjs
           node --test tests/browser/content-dev.browser.test.mjs
 
   isolated-contents-candidate:
