@@ -20,7 +20,7 @@ const foreign = '11111111-1111-4111-8111-111111111111';
 const foreignCampaignId = '88888888-8888-4888-8888-888888888888';
 const tenant = '33333333-3333-4333-8333-333333333333';
 const workspaceId = randomUUID();
-const workspaceName = 'Kedai Rimba — ujian pelayar ' + workspaceId.slice(0, 8);
+const workspaceName = 'Kedai Rimba - ujian pelayar ' + workspaceId.slice(0, 8);
 const businessDna = {
   brand_name: 'Kedai Rimba',
   audience: {segment: 'Pemilik bengkel kecil'},
@@ -359,7 +359,7 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     await presetSelect.selectOption('NATURAL_MY_UGC');
     await campaign.getByLabel('Nisbah gambar', {exact: true}).selectOption('4:5');
     const creativeDraft = campaign.getByLabel('Arahan visual untuk disalin', {exact: true});
-    assert.match(await creativeDraft.inputValue(), /Foto candid gaya Malaysia · 4:5/);
+    assert.match(await creativeDraft.inputValue(), /Foto candid gaya Malaysia � 4:5/);
     assert.match(await creativeDraft.inputValue(), /Kempen susulan Kedai Rimba/);
     assert.doesNotMatch(await creativeDraft.inputValue(), /BROS SELL|Jangan suruh pelanggan terjemah/);
     await presetSelect.selectOption('REAL_PRODUCT_SHOWCASE');
@@ -481,7 +481,7 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     await sendJob.click();
     await savedDraft.getByText('Permintaan belum dapat disahkan. Cuba semula.').waitFor();
     await sendJob.click();
-    await savedDraft.getByText(/Dalam giliran · Percubaan 0/).waitFor();
+    await savedDraft.getByText(/Dalam giliran � Percubaan 0/).waitFor();
     assert.equal(await sendJob.isDisabled(), true);
     const jobRows = await admin.query(
       'SELECT id,status FROM content_dev.generation_jobs WHERE campaign_id=$1 AND requested_by=$2',
@@ -529,13 +529,13 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     assert.deepEqual(reviewed.rows, [{strategy: persisted.strategy, angles: persisted.angles,
       captions: persisted.captions, publish_plan: persisted.publish_plan, scenes: plan.scenes.length}]);
     await savedDraft.getByRole('button', {name: 'Muat semula sejarah'}).click();
-    await savedDraft.getByText(/Selesai · Percubaan 1/).waitFor();
+    await savedDraft.getByText(/Selesai � Percubaan 1/).waitFor();
 
     await savedDraft.getByRole('button', {name: 'Muatkan hasil kempen'}).click();
     await savedDraft.getByText('Lihat kandungan kempen', {exact: true}).click();
     await savedDraft.getByText(plan.scripts[0].title, {exact: true}).waitFor();
     await savedDraft.getByText('Sejarah penjanaan', {exact: true}).click();
-    await savedDraft.getByText(/Selesai · Percubaan 1/).waitFor();
+    await savedDraft.getByText(/Selesai � Percubaan 1/).waitFor();
     assert.equal(await sendJob.count(), 0, 'a campaign with saved content must not offer a new generation');
 
     // Exercise the actual mounted draft POST path with an expired session. The
@@ -600,7 +600,7 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     await page.getByRole('heading', {name: existingCampaign, exact: true}).waitFor();
     await page.getByRole('heading', {name: newDraft, exact: true}).waitFor();
     await savedDraft.getByText('Sejarah penjanaan', {exact: true}).click();
-    await savedDraft.getByText(/Selesai · Percubaan 1/).waitFor();
+    await savedDraft.getByText(/Selesai � Percubaan 1/).waitFor();
     await savedDraft.getByText('Lihat kandungan kempen', {exact: true}).click();
     for (const [heading, content] of sections) {
       await savedDraft.getByRole('heading', {name: heading, exact: true}).waitFor();
@@ -654,6 +654,50 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     await page.getByRole('button', {name: 'Halaman sebelumnya'}).click();
     await page.getByRole('button', {name: 'Halaman seterusnya'}).waitFor();
     assert.equal(await page.getByRole('heading', {name: /^Kempen halaman /}).count(), 100);
+    // Replay the captured Gemini Free synthetic response through the actual
+    // CONTENT page, without any provider key or network call in CI.
+    const capture = JSON.parse(await readFile(new URL('./fixtures/gemini-free-synthetic.json', import.meta.url), 'utf8'));
+    assert.equal(capture.synthetic, true);
+    assert.equal(capture.model, 'gemini-3.1-flash-lite');
+    const geminiWorkspace = randomUUID();
+    const geminiWorkspaceName = 'Kedai Jahit Rekaan - Gemini ' + geminiWorkspace.slice(0, 8);
+    const geminiTitle = 'Semak ukuran sebelum menjahit';
+    const geminiDna = {brand_name: 'Kedai Jahit Rekaan', audience: {segment: 'Pelanggan jahitan'}};
+    const geminiBrief = {product_service: geminiTitle, audience: 'Pelanggan jahitan',
+      description: 'Situasi rekaan tentang ukuran kain', problem: 'Ukuran belum disemak',
+      objective: 'Ajar pelanggan cara semak ukuran', duration_days: 1, platforms: ['instagram']};
+    await admin.query(`INSERT INTO content_dev.workspaces
+      (id, tenant_id, owner_principal_id, name, business_dna) VALUES ($1, $2, $3, $4, $5)`,
+      [geminiWorkspace, tenant, owner, geminiWorkspaceName, geminiDna]);
+    const geminiPlanner = createContentCampaignPlanner(async (_prompt, _schema, name) => {
+      assert.ok(name === 'bros_campaign' || name === 'bros_qc');
+      return name === 'bros_campaign' ? capture.output : capture.qc;
+    });
+    const gemini = await geminiPlanner(geminiBrief, geminiDna);
+    const geminiReceipt = await createContentGeneratedOutputWriter(createContentTransaction(writer))(
+      {userId: owner, authenticated: true}, geminiWorkspace, 'gemini-captured-' + geminiWorkspace,
+      geminiBrief, gemini.plan, gemini.review,
+    );
+    await page.reload();
+    await page.getByRole('button', {name: geminiWorkspaceName, exact: true}).click();
+    const geminiCard = page.getByRole('article').filter({has: page.getByRole('heading', {name: geminiTitle, exact: true})});
+    await geminiCard.getByText('Lihat kandungan kempen', {exact: true}).click();
+    for (const content of [
+      gemini.plan.strategy.core_message, gemini.plan.angles[0].title, gemini.plan.scripts[0].title,
+      gemini.plan.scenes[0].narration, gemini.plan.visuals[0].prompt, gemini.plan.captions[0].caption,
+      gemini.plan.publish_plan[0].objective,
+    ]) await geminiCard.getByText(content, {exact: false}).first().waitFor();
+    const geminiDownload = page.waitForEvent('download');
+    await geminiCard.getByRole('button', {name: 'Eksport teks dan metadata kempen ' + geminiTitle}).click();
+    const geminiExport = JSON.parse(await readFile(await (await geminiDownload).path(), 'utf8'));
+    assert.equal(geminiExport.format, 'bros-content-campaign-handoff-v1');
+    assert.equal(geminiExport.campaign.id, geminiReceipt.id);
+    assert.equal(geminiExport.workspace_id, geminiWorkspace);
+    assert.equal(geminiExport.scenes[0].narration, gemini.plan.scenes[0].narration);
+    assert.equal(geminiExport.scenes[0].visual_prompt, gemini.plan.scenes[0].visual_prompt);
+    assert.equal(geminiExport.media_verified, false);
+    assert.equal(geminiExport.publication_verified, false);
+    assert.deepEqual((await admin.query('SELECT id FROM content_dev.credit_ledger ORDER BY id')).rows, creditsBeforeJob.rows);
   } catch (error) {
     t.diagnostic(nextOutput);
     throw error;
