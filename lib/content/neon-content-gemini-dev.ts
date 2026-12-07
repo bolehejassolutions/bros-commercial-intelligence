@@ -45,7 +45,7 @@ export function createContentGeminiDevGenerator(config:Readonly<{
     method:'POST',headers:{'x-goog-api-key':key,'content-type':'application/json'},
     body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],
      generationConfig:{candidateCount:1,maxOutputTokens:12000,responseMimeType:'application/json',responseJsonSchema:schema}}),
-    cache:'no-store',redirect:'error',signal:AbortSignal.timeout(45000)
+    cache:'no-store',redirect:'error',signal:AbortSignal.timeout(name==='bros_qc'?90000:45000)
    });
   }catch{throw new ContentGenerationRejected('Gemini request unavailable');}
   if(!response.ok)throw new ContentGenerationRejected('Gemini request unsuccessful');
