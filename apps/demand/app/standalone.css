@@ -88,3 +88,122 @@
 .demand-standalone .demand-ga4 {border-block-start:1px solid var(--bros-stroke); margin-top:1.2rem; padding-block-start:.8rem}
 .demand-standalone .demand-ga4 h3 {margin:.2rem 0}
 .demand-standalone .demand-ga4 .luminous-note {margin:.4rem 0 .65rem}
+
+/* DEMAND only: aurora glass with a distinct mint signal accent. */
+.bros-luminous.demand-studio.demand-standalone {
+  --bros-ink:#080e20;
+  --bros-midnight:#101a30;
+  --bros-graphite:#1e304b;
+  --bros-text:#f2f7ff;
+  --bros-muted:#b8c8e0;
+  --bros-stroke:#334866;
+  --bros-material:#131e35;
+  --demand-accent:#76edc5;
+  --demand-accent-ink:#08271f;
+  --demand-link:#a0f5d7;
+  --demand-control-border:#637b9d;
+  background:radial-gradient(ellipse 52rem 36rem at 8% -10%,#143368 0%,transparent 76%),
+    radial-gradient(ellipse 42rem 31rem at 92% 0%,#234057 0%,transparent 74%),var(--bros-ink);
+}
+.demand-standalone .demand-dashboard-header {
+  gap:.5rem .75rem; padding:0; margin:0 0 .9rem; border:0;
+}
+.demand-standalone .demand-kicker {
+  color:#c4d6ef; font-size:.73rem; font-weight:800; letter-spacing:.14em; line-height:1.4;
+}
+.demand-standalone .luminous-product-pill {
+  background:#122c32; color:var(--demand-link); border-color:#3d796e;
+  white-space:nowrap; font-size:.66rem;
+}
+.demand-standalone .luminous-product-pill::before {box-shadow:0 0 .7rem #76edc580}
+.demand-standalone .demand-aurora-hero {
+  isolation:isolate; position:relative; overflow:hidden; display:grid;
+  grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr); align-items:center;
+  gap:clamp(.5rem,2vw,1.5rem); padding:clamp(1rem,3.7vw,2.5rem); margin-block:0 1rem;
+  border:1px solid transparent; border-radius:clamp(1.15rem,3vw,1.8rem);
+  background:linear-gradient(112deg,#122345 5%,#1c3958 65%,#174754 100%) padding-box,
+    linear-gradient(145deg,#849ed3 5%,#3d567e 55%,#5ca496) border-box;
+  box-shadow:inset 0 1px 0 #fff2,0 16px 50px #02071355;
+}
+.demand-standalone .demand-aurora-hero::before {
+  content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
+  background:radial-gradient(ellipse at 76% 58%,#57ffbf1b,transparent 64%),
+    linear-gradient(#a3c8ff17 1px,transparent 1px),linear-gradient(90deg,#a3c8ff17 1px,transparent 1px);
+  background-size:auto,28px 28px,28px 28px;
+  mask-image:linear-gradient(93deg,transparent 12%,#000 74%);
+}
+.demand-standalone .demand-aurora-copy {min-width:0;}
+.demand-standalone.demand-dashboard .demand-aurora-copy h1 {
+  color:#f3f8ff; font-size:clamp(1.85rem,4.7vw,3.75rem); line-height:1.04;
+  background:linear-gradient(100deg,#fff 15%,#c5dbff 65%,#a3f5da);
+  background-clip:text; -webkit-text-fill-color:transparent;
+}
+.demand-standalone .demand-aurora-copy .demand-dashboard-lede {
+  margin:.65rem 0 0; color:#d1e1f3;
+}
+.demand-standalone .demand-aurora-art {
+  position:relative; isolation:isolate; min-width:0; aspect-ratio:2.05;
+  display:grid; place-items:center; overflow:hidden; border:1px solid #a4ddf25c;
+  border-radius:1.05rem; background:linear-gradient(130deg,#dce8ff17,#ffffff03 52%,#9ff8d619);
+  box-shadow:inset 0 1px 0 #ffffff30,inset 0 -1px 0 #152a4d55;
+}
+.demand-standalone .demand-aurora-art::before {
+  content:""; position:absolute; inset:0; z-index:-2; pointer-events:none;
+  background:repeating-radial-gradient(ellipse at 52% 56%,transparent 0 12%,#94e9df32 12.3% 12.65%,transparent 12.9% 17%);
+  opacity:.82;
+}
+.demand-standalone .demand-aurora-orbit {
+  position:absolute; z-index:-1; pointer-events:none; width:77%; aspect-ratio:1; top:50%; left:50%;
+  border-radius:50%; transform:translate(-50%,-50%) rotate(0deg);
+  background:conic-gradient(from 32deg,transparent 0 27%,#92ffe766 33%,transparent 40% 72%,#73a5ff66 81%,transparent 86%);
+  mask-image:radial-gradient(transparent 61%,#000 68%,transparent 73%);
+  animation:demand-aurora-orbit 18s linear infinite;
+}
+.demand-standalone .demand-aurora-art img {
+  display:block; width:min(94%,340px); height:auto;
+  filter:drop-shadow(0 8px 14px #071522aa); animation:demand-aurora-float 5.5s ease-in-out infinite;
+}
+@keyframes demand-aurora-orbit {to {transform:translate(-50%,-50%) rotate(1turn)}}
+@keyframes demand-aurora-float {0%,100% {transform:translateY(-3px)}50% {transform:translateY(4px)}}
+.demand-standalone.demand-studio button.demand-aurora-toggle {
+  position:absolute; z-index:1; inset:auto .3rem .3rem auto; display:grid; place-items:center;
+  width:44px; height:44px; padding:0; border-color:#a4ddf275; border-radius:.65rem;
+  background:#122541; color:#f2f7ff; font-size:1rem; line-height:1;
+}
+.demand-standalone.demand-studio button.demand-aurora-toggle:hover:not(:disabled) {background:#27456b}
+.demand-standalone [data-motion-paused="true"] :is(.demand-aurora-orbit,.demand-aurora-art img) {animation-play-state:paused}
+.demand-standalone.demand-studio :is(.demand-toolkit,.demand-dashboard-access) {
+  border:1px solid #4b6389; border-radius:1.15rem;
+  background:linear-gradient(145deg,#1b2b46 0%,#131e35 68%);
+  box-shadow:inset 0 1px 0 #ffffff1c,0 12px 32px #050b1866;
+}
+.demand-standalone .demand-dashboard-nav {
+  padding:.65rem .85rem; border:1px solid #3b5276; border-radius:.95rem;
+  background:linear-gradient(143deg,#192a47,#131f35); align-items:end;
+}
+.demand-standalone.demand-dashboard .acq-metrics div {
+  background:linear-gradient(145deg,#233b58,#14223b 70%); border-color:#4b6489;
+  border-radius:.8rem; box-shadow:inset 0 1px 0 #eeeeff22;
+}
+.demand-standalone.demand-dashboard .acq-metrics dd {color:#eef8ff;font-variant-numeric:tabular-nums;}
+.demand-standalone .acq-dates input {min-height:44px}
+.demand-standalone .acq-secondary summary {min-height:44px;align-content:center}
+.demand-standalone .acq-scroll {max-width:100%;overflow-x:auto}
+@media(max-width:610px) {
+  .demand-standalone .demand-aurora-hero {grid-template-columns:minmax(0,1fr);gap:.8rem}
+  .demand-standalone .demand-aurora-art {aspect-ratio:2.65}
+  .demand-standalone .demand-aurora-art img {width:min(78%,280px)}
+  .demand-standalone .demand-dashboard-nav {display:grid;grid-template-columns:minmax(0,1fr) auto}
+  .demand-standalone .demand-dashboard-nav select {width:100%}
+}
+@media(max-width:365px) {
+  .demand-standalone .demand-dashboard-nav {padding:.55rem;gap:.5rem}
+  .demand-standalone .demand-dashboard-nav button {padding-inline:.55rem}
+}
+@media(prefers-reduced-motion:reduce),(forced-colors:active) {
+  .demand-standalone :is(.demand-aurora-orbit,.demand-aurora-art img) {animation:none}
+  .demand-standalone.demand-studio button.demand-aurora-toggle {display:none}
+}
+@media(forced-colors:active) {
+  .demand-standalone.demand-dashboard .demand-aurora-copy h1 {color:CanvasText;-webkit-text-fill-color:CanvasText}
+}

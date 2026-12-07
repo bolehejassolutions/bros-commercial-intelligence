@@ -20,6 +20,7 @@ const verified = () => requestNeonPreviewSession(auth(), operatorEmail);
 type Stage = "checking" | "signin" | "code" | "ready";
 
 export default function Workspace({ enabled, ga4Enabled }: { enabled:boolean; ga4Enabled:boolean }) {
+  const [motionPaused, setMotionPaused] = useState(false);
   const [view, setView] = useState<AcqView>("acq-v4");
   const [stage, setStage] = useState<Stage>("checking");
   const [message, setMessage] = useState("");
@@ -78,11 +79,24 @@ export default function Workspace({ enabled, ga4Enabled }: { enabled:boolean; ga
   return <main className="bros-luminous demand-studio demand-dashboard demand-standalone">
     <div className="demand-dashboard-wrap">
       <header className="demand-dashboard-header">
-        <img src="/brands/bros-demand-stacked-chrome.webp" alt="BROS DEMAND" width={520} height={260} />
+        <span className="demand-kicker">BROS DEMAND</span>
         <span className="luminous-product-pill">PRIVATE STAGING · READ-ONLY</span>
       </header>
-      <h1>Campaign overview</h1>
-      <p className="demand-dashboard-lede">Check delivery, spend and landing-page performance.</p>
+      <section className="demand-aurora-hero" aria-labelledby="demand-overview-heading" data-motion-paused={motionPaused}>
+        <div className="demand-aurora-copy">
+          <h1 id="demand-overview-heading">Campaign overview</h1>
+          <p className="demand-dashboard-lede">Check delivery, spend and landing-page performance.</p>
+        </div>
+        <div className="demand-aurora-art">
+          <span className="demand-aurora-orbit" aria-hidden="true" />
+          <img src="/brands/bros-demand-stacked-chrome.webp" alt="BROS DEMAND" width={520} height={260} />
+          <button className="demand-aurora-toggle" type="button"
+            aria-label={motionPaused ? "Play decorative motion" : "Pause decorative motion"}
+            onClick={() => setMotionPaused(paused => !paused)}>
+            <span aria-hidden="true">{motionPaused ? "▶" : "Ⅱ"}</span>
+          </button>
+        </div>
+      </section>
       {!enabled ? <section className="luminous-section" aria-label="Staging status">
         <p>Live reports and sign-in are disabled on this deployment until staging access is configured.</p>
       </section> : stage === "ready" ? <>
