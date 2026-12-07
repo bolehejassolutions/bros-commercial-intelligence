@@ -20,6 +20,8 @@ const uri=(role,host=fakeHost)=>'postgresql://'+role+':TEST_ONLY@'+host+'/bros_i
 test('release targets only the standalone project and the agreed owner and branch',()=>{
  assert.equal(getContentOwnerReleaseOrigin(env),'https://broscontent.bolehejas.com');
  assert.equal(isContentRuntimeEnabled(env),true);
+ assert.equal(getContentOwnerReleaseOrigin({...env,VERCEL_PROJECT_PRODUCTION_URL:undefined,VERCEL_URL:'bros-content-g5c4si8ec-bolehejassolutions-8492.vercel.app'}),'https://broscontent.bolehejas.com');
+ assert.equal(getContentOwnerReleaseOrigin({...env,VERCEL_PROJECT_PRODUCTION_URL:undefined,VERCEL_URL:'bros-commercial-intelligence-g5c4si8ec-bolehejassolutions-8492.vercel.app'}),null);
  assert.equal(getContentOwnerReleaseOrigin({...env,CONTENT_OWNER_TEST_STANDALONE_HOST:'true'}),'https://bros-content-bolehejassolutions-8492.vercel.app');
  for(const key of ['VERCEL_ENV','VERCEL_PROJECT_PRODUCTION_URL','VERCEL_GIT_COMMIT_REF','CONTENT_OWNER_RELEASE_ENABLED',
   'CONTENT_PRIVATE_SUPABASE_AUTH','CONTENT_PRIVATE_GOOGLE_AUTH','CONTENT_PRIVATE_SUPABASE_EMAIL']){

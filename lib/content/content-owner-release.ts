@@ -7,9 +7,15 @@ export const contentOwnerReleaseRef='release/content-neon-owner-20261207';
 const previewDatabaseHost='ep-snowy-mud-bi38acsz.c-5.ap-southeast-1.aws.neon.tech';
 export const contentOwnerReleasePath='/content/dev';
 
+function isStandaloneContentDeployment(env:Env):boolean{
+ if([contentOwnerReleaseProjectHost,contentOwnerReleaseHost].includes(env.VERCEL_PROJECT_PRODUCTION_URL??''))return true;
+ // Before the first production promotion Vercel can omit/misreport the stable
+ // project alias. The immutable deployment host still carries the project slug.
+ return /^bros-content-[a-z0-9]+-bolehejassolutions-8492\.vercel\.app$/.test(env.VERCEL_URL??'');
+}
 export function getContentOwnerReleaseOrigin(env:Env):string|null{
  if(env.VERCEL_ENV!=='production'||env.CONTENT_OWNER_RELEASE_ENABLED!=='true'||
-    ![contentOwnerReleaseProjectHost,contentOwnerReleaseHost].includes(env.VERCEL_PROJECT_PRODUCTION_URL??'')||
+    !isStandaloneContentDeployment(env)||
     env.VERCEL_GIT_COMMIT_REF!==contentOwnerReleaseRef||
     env.CONTENT_PRIVATE_SUPABASE_AUTH!=='true'||env.CONTENT_PRIVATE_GOOGLE_AUTH!=='true'||
     env.CONTENT_PRIVATE_SUPABASE_EMAIL!==contentOwnerEmail)return null;
