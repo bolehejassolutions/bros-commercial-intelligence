@@ -160,6 +160,7 @@ function ItemBody({item}:{item:ContentItem}){
 export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionEnabled,publicAutoEnabled=false,ownerRelease=false}:{
  jobHistoryEnabled:boolean;jobSubmissionEnabled:boolean;publicAutoEnabled?:boolean;ownerRelease?:boolean;
 }){
+ const [motionPaused,setMotionPaused]=useState(false);
  const[workspaces,setWorkspaces]=useState<Workspace[]>([]);
  const[selected,setSelected]=useState('');
  const[detailLoad,setDetailLoad]=useState<WorkspaceLoadState<Details>>(initialWorkspaceLoad);
@@ -359,7 +360,7 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
  const visibleDetail=indexReady&&detailLoad.status==='ready'&&isContentWorkspaceDetailCurrent(selected,detailLoad)?detailLoad.data:null;
  const activeWorkspace=indexReady?workspaces.find(workspace=>workspace.id===selected):null;
  const paged=Boolean(visibleDetail?.nextCursor||pageCursors.length);
- return <main id="content-studio-home" className="content-neon-shell content-neon-studio" lang="ms">
+ return <main id="content-studio-home" className="content-neon-shell content-neon-studio" lang="ms" data-motion-paused={motionPaused||undefined}>
   <aside className="content-neon-rail">
    <a className="content-neon-rail-brand" href="#content-studio-home" aria-label="BROS CONTENT, utama">
     <Image src="/bros-content-official.webp" alt="" aria-hidden="true" width={540} height={270} unoptimized/>
@@ -378,7 +379,13 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
   <div className="content-neon-main">
    <div className="content-neon-topbar">
     <div><strong>{ownerRelease?'BROS CONTENT':'BROS CONTENT DEV'}</strong><small>Content Operating System</small></div>
-    <span className="content-neon-access">{ownerRelease?'Akses pemilik':'Ruang ujian'}</span>
+    <div className="content-neon-topbar-tools">
+     <span className="content-neon-access">{ownerRelease?'Akses pemilik':'Ruang ujian'}</span>
+     <button className="content-neon-motion-toggle" type="button" aria-label={motionPaused?'Sambung animasi':'Jeda animasi'}
+      title={motionPaused?'Sambung animasi':'Jeda animasi'} onClick={()=>setMotionPaused(paused=>!paused)}>
+      <span aria-hidden="true">{motionPaused?'▶':'Ⅱ'}</span>
+     </button>
+    </div>
    </div>
   <div className="content-neon-container">
    <header className="content-neon-hero">
@@ -393,6 +400,7 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
     </div>
     <div className="content-neon-hero-brand">
      <div className="content-neon-orbit" aria-hidden="true"/>
+     <div className="content-neon-orbit-track" aria-hidden="true"><span className="content-neon-orbit-runner"/></div>
      <Image src="/bros-content-official.webp" alt="Logo rasmi BROS CONTENT" width={540} height={270} className="content-neon-logo" priority unoptimized/>
     </div>
    </header>
