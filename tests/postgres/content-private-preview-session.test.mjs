@@ -24,7 +24,7 @@ const fixture=inline(`
 `);
 const s=await readFile(new URL('../../lib/content/content-private-preview-session.ts',import.meta.url),'utf8');
 const code=stripTypeScriptTypes(s.replace("import 'server-only';","")
- .replace(/from '([^']+)'/g,(_,name)=>"from '"+(name==='./content-private-preview-google.mjs'
+ .replace(/from '([^']+)'/g,(_,name)=>"from '"+(name==='./content-owner-release.ts'?new URL('../../lib/content/content-owner-release.ts',import.meta.url).href:name==='./content-private-preview-google.mjs'
   ?new URL('../../lib/content/content-private-preview-google.mjs',import.meta.url).href:fixture)+"'"));
 const {contentPrivatePreviewOrigin,handleContentSupabasePreviewAuth,createContentPreviewSessionVerifier}=await import(inline(code));
 const {attempts,writtenCookies}=await import(fixture);
