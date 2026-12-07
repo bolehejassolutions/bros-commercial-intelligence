@@ -127,3 +127,90 @@
   .content-neon-form { grid-template-columns: minmax(0,1fr); }
   .content-neon-submit { width: 100%; }
 }
+
+/* Studio finish: make light and depth part of the brand, not the form chrome. */
+.content-neon-studio .content-neon-main {
+  background:
+    radial-gradient(ellipse at 82% 0, #0b334b 0%, transparent 35rem),
+    radial-gradient(ellipse at 49% 26rem, #101a35 0%, transparent 37rem),
+    #030810;
+}
+.content-neon-studio .content-neon-hero {
+  isolation: isolate;
+  border-color: #40778f;
+  background:
+    linear-gradient(120deg, #081a2b 8%, #081b2af0 37%, #071a2b30 75%),
+    radial-gradient(ellipse at 91% 46%, #1c9cafda 0%, #124b77a8 38%, transparent 70%),
+    linear-gradient(145deg, #07192a, #11183d);
+  box-shadow: inset 0 1px #d2faff5c, inset 0 0 32px #82d8ff10, 0 14px 50px #0009;
+}
+.content-neon-studio .content-neon-hero::before,
+.content-neon-studio .content-neon-hero::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: -1;
+}
+.content-neon-studio .content-neon-hero::before {
+  background: linear-gradient(128deg,#d5fbff18 0%,#84dcff06 42%,transparent 42.3%),
+    linear-gradient(135deg,transparent 52%,#b6f6ff18 52.2%,transparent 70%);
+}
+.content-neon-studio .content-neon-hero::after {
+  background-image: linear-gradient(#bff7ff18 1px,transparent 1px),linear-gradient(90deg,#bff7ff18 1px,transparent 1px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(ellipse at 89% 55%,#000 1%,transparent 67%);
+}
+.content-neon-studio .content-neon-hero-copy h1 em {
+  color: #6bf4ff;
+  text-shadow: 0 0 26px #11d5f874,0 2px 18px #07121faf;
+}
+.content-neon-studio .content-neon-hero-copy p { color: #d3e3ed; }
+.content-neon-studio .content-neon-hero-brand::before {
+  content: ""; position: absolute; pointer-events: none; width: min(84%,385px); aspect-ratio: 1.8;
+  border: 1px solid #cafbff82; border-radius: 25px;
+  background:
+    radial-gradient(ellipse at 50% 100%,#1ae1ff2c,transparent 62%),
+    linear-gradient(152deg,#bcebff30 0%,#a3dfff13 38%,#03152b32 39%,#5875d328 100%);
+  box-shadow: inset 0 1px 0 #d5fbff96,inset 0 -1px 0 #25dbff72,inset 0 0 28px #c0eeff20,
+    0 15px 34px #0007,0 0 34px #3adcff30;
+}
+.content-neon-studio .content-neon-orbit {
+  border-color: #78f9ffc7; opacity: .9;
+  box-shadow: 0 0 24px #06d7fd78,inset 0 0 44px #1fe6ff38;
+}
+.content-neon-studio .content-neon-orbit::after { inset: 7%; border-color: #86e8ff74; }
+.content-neon-studio .content-neon-logo {
+  width: min(78%,352px); filter: drop-shadow(0 6px 12px #00101ddd) drop-shadow(0 0 20px #00dfff48);
+}
+.content-neon-studio .content-neon-action {
+  border-color: #9ee9ff;
+  background: linear-gradient(180deg,#c7f6ff2d 0%,#66d4f813 49%,transparent 50%),
+    linear-gradient(115deg,#076f98,#3e3ac4);
+  box-shadow: inset 0 1px #e5fdff80,0 8px 24px #1d94f650;
+}
+.content-neon-studio .content-neon-action:hover {
+  border-color: #defbff; background: linear-gradient(115deg,#086282,#36369f);
+}
+.content-neon-studio .content-neon-stats > div,
+.content-neon-studio .content-neon-quick {
+  border-color: #3b627c;
+  background: linear-gradient(145deg,#24547764,#0d2130e8 50%,#071426ed);
+  box-shadow: inset 0 1px #cdf5ff38,0 7px 26px #0004;
+}
+@supports ((backdrop-filter: blur(9px)) or (-webkit-backdrop-filter: blur(9px))) {
+  .content-neon-studio .content-neon-stats > div,
+  .content-neon-studio .content-neon-quick {
+    -webkit-backdrop-filter: blur(9px);
+    backdrop-filter: blur(9px);
+  }
+}
+@media (max-width: 610px) {
+  .content-neon-studio .content-neon-hero {
+    background: linear-gradient(180deg,#091e30 0%,#0a1c2be8 52%,transparent 81%),
+      radial-gradient(ellipse at 70% 90%,#1d758e,#0e3456 50%,#0a1728 85%);
+  }
+  .content-neon-studio .content-neon-hero-brand { min-height: 159px; }
+  .content-neon-studio .content-neon-hero-brand::before { width: min(80%,270px); border-radius: 18px; }
+  .content-neon-studio .content-neon-logo { width: min(68%,230px); margin-bottom: 0; }
+  .content-neon-studio .content-neon-hero::after { mask-image: radial-gradient(ellipse at 80% 91%,#000 1%,transparent 50%); }
+}
+@media (forced-colors: active) {
+  .content-neon-studio .content-neon-hero-brand::before, .content-neon-studio .content-neon-orbit { display: none; }
+}
