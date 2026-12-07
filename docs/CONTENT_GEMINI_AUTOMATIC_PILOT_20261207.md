@@ -1,0 +1,7 @@
+# Automatic CONTENT Gemini smoke, private BOLEHEJAS Preview only
+
+The new --gemini-pilot mode of the existing hosted worker sends the single hardcoded fictional tailoring brief to the structured Gemini API, then applies the existing review gate and exact Neon restricted writer. It requires the known isolated tenant, its pinned synthetic input (including DNA), the scoped worker login, explicit operator flags and a server-only credential issued to a verified free-tier project with billing disabled. Naming an environment variable is not a billing guarantee. No arbitrary customer brief, paid fallback, retry on quota failure, deployment, publishing or billing change.
+
+Verify locally with node --test tests/postgres/content-hosted-gemini-pilot.test.mjs. Stub tests cover request count, correct endpoint, mismatch, disable/production/tenant boundaries, and stop on quota error. Real smoke still requires Google verified free project access. Do not use a browser Gemini subscription as an API credential. Do not enable paid API access. Never log/commit a key.
+
+To finish acceptance, pin the one exact synthetic job, provide an ephemeral restricted worker DB login and free project key through the approved secret path, run --gemini-pilot once, verify exact output/readback/zero wallet movement, and expire both access grants. This is not the final automated app deployment until a bounded operator trigger and service hosting are reviewed. The earlier fresh Gemini conversation was manually transferred and is not a direct API result.
