@@ -34,7 +34,7 @@ export function createContentGeminiDevGenerator(config:Readonly<{
  if(config?.enabled!==true||config.dataMode!=='synthetic-only'||typeof transport!=='function')
   throw new Error('Gemini synthetic DEV mode is not enabled');
  const key=config.apiKey;
- if(typeof key!=='string'||!/^[A-Za-z0-9_-]{20,120}$/.test(key))throw new Error('Gemini DEV credential missing or invalid');
+ if(typeof key!=='string'||!/^(?:[A-Za-z0-9_-]{20,120}|AQ\.[A-Za-z0-9_-]{20,220})$/.test(key))throw new Error('Gemini DEV credential missing or invalid');
  return async function generate(prompt:string,schema:Readonly<Record<string,unknown>>,name:string):Promise<unknown>{
   if(typeof prompt!=='string'||prompt.length<30||prompt.length>80000||
      !((name==='bros_campaign'&&schema===campaignPlanSchema)||(name==='bros_qc'&&schema===qualityReviewSchema)))

@@ -34,3 +34,13 @@ test('provider limit stops without retry or alternate model',async()=>{
  let calls=0;const planner=create(env,tenant,async()=>{calls++;return new Response('',{status:429});});
  await assert.rejects(()=>planner(brief,dna),/Campaign generation failed/);assert.equal(calls,1);
 });
+
+test('accepts the newer AQ credential while blocking injection characters', async ()=>{
+ const credential='AQ.synthetic_test_key_only_123456789';
+ let calls=0;const planner=create({...env,CONTENT_HOSTED_DEV_GEMINI_FREE_TIER_API_KEY:credential},tenant,async(_url,options)=>{
+  assert.equal(options.headers['x-goog-api-key'],credential);
+  return wrap(calls++===0?sample.output:sample.qc);
+ });
+ assert.equal((await planner(brief,dna)).review.pass,true);assert.equal(calls,2);
+ assert.throws(()=>create({...env,CONTENT_HOSTED_DEV_GEMINI_FREE_TIER_API_KEY:credential+'\nother-header'},tenant,forbidden),/credential/);
+});
