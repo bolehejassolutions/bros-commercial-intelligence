@@ -80,3 +80,11 @@ test('alternate Preview mode uses isolated handler and never falls back to Neon 
   else process.env.CONTENT_PRIVATE_SUPABASE_AUTH=prior;
  }
 });
+
+test('CONTENT generation history and submission reach the existing exact Preview handler', async () => {
+ const source = await readFile(new URL('../../lib/bci/neon-preview-route-policy.ts', import.meta.url), 'utf8');
+ const {usesNeonPreviewAuthentication: usesOwnHandler} = await import(inline(source));
+ const workspace = '/api/content/dev/workspaces/12345678-1234-4234-8234-123456789abc';
+ for(const path of [workspace, workspace+'/campaign-drafts', workspace+'/generation-jobs']) assert.equal(usesOwnHandler(path),true,path);
+ for(const path of [workspace+'/generation-jobs/extra', '/api/content/dev/workspaces/not-a-uuid/generation-jobs', '/api/content/production/workspaces/12345678-1234-4234-8234-123456789abc/generation-jobs']) assert.equal(usesOwnHandler(path),false,path);
+});
