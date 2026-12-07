@@ -89,103 +89,103 @@
 .demand-standalone .demand-ga4 h3 {margin:.2rem 0}
 .demand-standalone .demand-ga4 .luminous-note {margin:.4rem 0 .65rem}
 
-/* DEMAND only: aurora glass with a distinct mint signal accent. */
+/* DEMAND only: Obsidian Copper surfaces with a mint read-only indicator. */
 .bros-luminous.demand-studio.demand-standalone {
-  --bros-ink:#080e20;
-  --bros-midnight:#101a30;
-  --bros-graphite:#1e304b;
-  --bros-text:#f2f7ff;
-  --bros-muted:#b8c8e0;
-  --bros-stroke:#334866;
-  --bros-material:#131e35;
-  --demand-accent:#76edc5;
-  --demand-accent-ink:#08271f;
-  --demand-link:#a0f5d7;
-  --demand-control-border:#637b9d;
-  background:radial-gradient(ellipse 52rem 36rem at 8% -10%,#143368 0%,transparent 76%),
-    radial-gradient(ellipse 42rem 31rem at 92% 0%,#234057 0%,transparent 74%),var(--bros-ink);
+  --bros-ink:#0c0b0d;
+  --bros-midnight:#1a1618;
+  --bros-graphite:#322525;
+  --bros-text:#fff6ed;
+  --bros-muted:#d8c1b4;
+  --bros-stroke:#503930;
+  --bros-material:#1e171a;
+  --demand-accent:#edac85;
+  --demand-accent-ink:#2b1710;
+  --demand-link:#f3bd99;
+  --demand-control-border:#956c59;
+  background:radial-gradient(ellipse 52rem 36rem at 8% -10%,#3e2726 0%,transparent 76%),
+    radial-gradient(ellipse 42rem 31rem at 92% 0%,#633821 0%,transparent 74%),var(--bros-ink);
 }
 .demand-standalone .demand-dashboard-header {
   gap:.5rem .75rem; padding:0; margin:0 0 .9rem; border:0;
 }
 .demand-standalone .demand-kicker {
-  color:#c4d6ef; font-size:.73rem; font-weight:800; letter-spacing:.14em; line-height:1.4;
+  color:#e8c8b5; font-size:.73rem; font-weight:800; letter-spacing:.14em; line-height:1.4;
 }
 .demand-standalone .luminous-product-pill {
-  background:#122c32; color:var(--demand-link); border-color:#3d796e;
+  background:#182c24; color:#a7edc4; border-color:#527e67;
   white-space:nowrap; font-size:.66rem;
 }
-.demand-standalone .luminous-product-pill::before {box-shadow:0 0 .7rem #76edc580}
+.demand-standalone .luminous-product-pill::before {background:#91e4b2;box-shadow:0 0 .7rem #8ee1ae80}
 .demand-standalone .demand-aurora-hero {
   isolation:isolate; position:relative; overflow:hidden; display:grid;
   grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr); align-items:center;
   gap:clamp(.5rem,2vw,1.5rem); padding:clamp(1rem,3.7vw,2.5rem); margin-block:0 1rem;
   border:1px solid transparent; border-radius:clamp(1.15rem,3vw,1.8rem);
-  background:linear-gradient(112deg,#122345 5%,#1c3958 65%,#174754 100%) padding-box,
-    linear-gradient(145deg,#849ed3 5%,#3d567e 55%,#5ca496) border-box;
-  box-shadow:inset 0 1px 0 #fff2,0 16px 50px #02071355;
+  background:linear-gradient(112deg,#21181a 5%,#3e2a26 65%,#613823 100%) padding-box,
+    linear-gradient(145deg,#d19a78 5%,#694839 55%,#a76b4e) border-box;
+  box-shadow:inset 0 1px 0 #fff2,0 16px 50px #08050466;
 }
 .demand-standalone .demand-aurora-hero::before {
   content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
-  background:radial-gradient(ellipse at 76% 58%,#57ffbf1b,transparent 64%),
-    linear-gradient(#a3c8ff17 1px,transparent 1px),linear-gradient(90deg,#a3c8ff17 1px,transparent 1px);
+  background:radial-gradient(ellipse at 76% 58%,#ff9a4f23,transparent 64%),
+    linear-gradient(#efba901a 1px,transparent 1px),linear-gradient(90deg,#efba901a 1px,transparent 1px);
   background-size:auto,28px 28px,28px 28px;
   mask-image:linear-gradient(93deg,transparent 12%,#000 74%);
 }
 .demand-standalone .demand-aurora-copy {min-width:0;}
 .demand-standalone.demand-dashboard .demand-aurora-copy h1 {
-  color:#f3f8ff; font-size:clamp(1.85rem,4.7vw,3.75rem); line-height:1.04;
-  background:linear-gradient(100deg,#fff 15%,#c5dbff 65%,#a3f5da);
+  color:#fff6ed; font-size:clamp(1.85rem,4.7vw,3.75rem); line-height:1.04;
+  background:linear-gradient(100deg,#fff 15%,#f6d2bb 65%,#e7a280);
   background-clip:text; -webkit-text-fill-color:transparent;
 }
 .demand-standalone .demand-aurora-copy .demand-dashboard-lede {
-  margin:.65rem 0 0; color:#d1e1f3;
+  margin:.65rem 0 0; color:#ebd5ca;
 }
 .demand-standalone .demand-aurora-art {
   position:relative; isolation:isolate; min-width:0; aspect-ratio:2.05;
-  display:grid; place-items:center; overflow:hidden; border:1px solid #a4ddf25c;
-  border-radius:1.05rem; background:linear-gradient(130deg,#dce8ff17,#ffffff03 52%,#9ff8d619);
-  box-shadow:inset 0 1px 0 #ffffff30,inset 0 -1px 0 #152a4d55;
+  display:grid; place-items:center; overflow:hidden; border:1px solid #ebb8935c;
+  border-radius:1.05rem; background:linear-gradient(130deg,#ffd7ae17,#ffffff03 52%,#ffb07923);
+  box-shadow:inset 0 1px 0 #ffffff30,inset 0 -1px 0 #542b1e55;
 }
 .demand-standalone .demand-aurora-art::before {
   content:""; position:absolute; inset:0; z-index:-2; pointer-events:none;
-  background:repeating-radial-gradient(ellipse at 52% 56%,transparent 0 12%,#94e9df32 12.3% 12.65%,transparent 12.9% 17%);
+  background:repeating-radial-gradient(ellipse at 52% 56%,transparent 0 12%,#efb9933a 12.3% 12.65%,transparent 12.9% 17%);
   opacity:.82;
 }
 .demand-standalone .demand-aurora-orbit {
   position:absolute; z-index:-1; pointer-events:none; width:77%; aspect-ratio:1; top:50%; left:50%;
   border-radius:50%; transform:translate(-50%,-50%) rotate(0deg);
-  background:conic-gradient(from 32deg,transparent 0 27%,#92ffe766 33%,transparent 40% 72%,#73a5ff66 81%,transparent 86%);
+  background:conic-gradient(from 32deg,transparent 0 27%,#ffbc7eaa 33%,transparent 40% 72%,#d9825480 81%,transparent 86%);
   mask-image:radial-gradient(transparent 61%,#000 68%,transparent 73%);
   animation:demand-aurora-orbit 18s linear infinite;
 }
 .demand-standalone .demand-aurora-art img {
   display:block; width:min(94%,340px); height:auto;
-  filter:drop-shadow(0 8px 14px #071522aa); animation:demand-aurora-float 5.5s ease-in-out infinite;
+  filter:drop-shadow(0 8px 14px #20100baa); animation:demand-aurora-float 5.5s ease-in-out infinite;
 }
 @keyframes demand-aurora-orbit {to {transform:translate(-50%,-50%) rotate(1turn)}}
 @keyframes demand-aurora-float {0%,100% {transform:translateY(-3px)}50% {transform:translateY(4px)}}
 .demand-standalone.demand-studio button.demand-aurora-toggle {
   position:absolute; z-index:1; inset:auto .3rem .3rem auto; display:grid; place-items:center;
-  width:44px; height:44px; padding:0; border-color:#a4ddf275; border-radius:.65rem;
-  background:#122541; color:#f2f7ff; font-size:1rem; line-height:1;
+  width:44px; height:44px; padding:0; border-color:#efb99375; border-radius:.65rem;
+  background:#2e201d; color:#fff6ed; font-size:1rem; line-height:1;
 }
-.demand-standalone.demand-studio button.demand-aurora-toggle:hover:not(:disabled) {background:#27456b}
+.demand-standalone.demand-studio button.demand-aurora-toggle:hover:not(:disabled) {background:#523322}
 .demand-standalone [data-motion-paused="true"] :is(.demand-aurora-orbit,.demand-aurora-art img) {animation-play-state:paused}
 .demand-standalone.demand-studio :is(.demand-toolkit,.demand-dashboard-access) {
-  border:1px solid #4b6389; border-radius:1.15rem;
-  background:linear-gradient(145deg,#1b2b46 0%,#131e35 68%);
-  box-shadow:inset 0 1px 0 #ffffff1c,0 12px 32px #050b1866;
+  border:1px solid #795443; border-radius:1.15rem;
+  background:linear-gradient(145deg,#302323 0%,#1e171a 68%);
+  box-shadow:inset 0 1px 0 #ffffff1c,0 12px 32px #08050466;
 }
 .demand-standalone .demand-dashboard-nav {
-  padding:.65rem .85rem; border:1px solid #3b5276; border-radius:.95rem;
-  background:linear-gradient(143deg,#192a47,#131f35); align-items:end;
+  padding:.65rem .85rem; border:1px solid #654537; border-radius:.95rem;
+  background:linear-gradient(143deg,#302321,#1c1618); align-items:end;
 }
 .demand-standalone.demand-dashboard .acq-metrics div {
-  background:linear-gradient(145deg,#233b58,#14223b 70%); border-color:#4b6489;
+  background:linear-gradient(145deg,#392925,#22191b 70%); border-color:#755141;
   border-radius:.8rem; box-shadow:inset 0 1px 0 #eeeeff22;
 }
-.demand-standalone.demand-dashboard .acq-metrics dd {color:#eef8ff;font-variant-numeric:tabular-nums;}
+.demand-standalone.demand-dashboard .acq-metrics dd {color:#fff0e5;font-variant-numeric:tabular-nums;}
 .demand-standalone .acq-dates input {min-height:44px}
 .demand-standalone .acq-secondary summary {min-height:44px;align-content:center}
 .demand-standalone .acq-scroll {max-width:100%;overflow-x:auto}
