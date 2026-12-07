@@ -450,13 +450,13 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
          </div>)}
         </dl>
        </details>
-       {jobHistoryEnabled&&<CampaignJobs key={selected+'-'+c.id} workspaceId={selected} campaignId={c.id}
+       {jobHistoryEnabled&&<CampaignJobs key={'jobs-'+selected+'-'+c.id} workspaceId={selected} campaignId={c.id}
         emptyDraft={c.status==='draft'&&scopedItems.length===0&&[c.strategy,c.angles,c.captions,c.publish_plan].every(value=>value==null)}
         allowSubmission={jobSubmissionEnabled&&(!publicAutoEnabled||isPublicSellFollowup(c))}
         publicAutoEnabled={publicAutoEnabled} onExpired={invalidateExpiredDraftSession}
         onReloadCampaign={()=>setRefresh(value=>value+1)}/>}
        <CampaignLayers campaign={c} content={scopedItems}/>
-       <ContentFlowPack key={selected+'-'+c.id} pack={buildContentFlowPackDraft(selected,c,scopedItems.map(row=>row.item),scopedItems.flatMap(row=>row.scenes))}/>
+       <ContentFlowPack key={'flow-'+selected+'-'+c.id} pack={buildContentFlowPackDraft(selected,c,scopedItems.map(row=>row.item),scopedItems.flatMap(row=>row.scenes))}/>
        <ContentCreativeDraft businessDna={detailLoad.data.workspace.business_dna} campaign={c}/>
       </article>})}</div>}
      {(pageCursors.length>0||(detailLoad.status==='ready'&&detailLoad.data.nextCursor))&&<nav aria-label="Halaman kempen" style={{display:'flex',gap:10,marginTop:14}}>

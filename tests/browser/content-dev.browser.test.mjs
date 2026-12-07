@@ -795,6 +795,7 @@ test('owner uses the public preset button to generate and reopen a draft, with n
   await article.getByRole('button',{name:'Muat semula sejarah'}).click();
   await article.getByRole('button',{name:'Muatkan hasil kempen'}).click();
   await page.reload();
+  await article.getByText('Lihat kandungan kempen',{exact:true}).click();
   await article.getByText('Pakar jahitan teliti yang mengutamakan kepuasan pelanggan melalui ketepatan.',{exact:false}).waitFor();
   assert.deepEqual(await wallet(),before);
  }catch(error){throw new Error('Public Preview acceptance failed: '+nextOutput,{cause:error});}
