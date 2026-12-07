@@ -727,11 +727,12 @@ test('browser verifies authenticated campaign content, draft persistence and ten
       const list = await page.locator('#content-campaign-list').boundingBox();
       const form = await page.locator('#content-new-campaign-draft').boundingBox();
       assert.ok(list && form, 'campaign list and draft are visible');
-      if (width < 820) {
-        assert.ok(Math.abs(list.x-form.x)<1 && form.y>=list.y+list.height, 'stack on phone and narrow windows');
-      } else {
-        assert.ok(form.x>=list.x+list.width && Math.abs(form.y-list.y)<1, 'sit side by side on desktop');
-      }
+      assert.ok(Math.abs(list.x-form.x)<1 && form.y>=list.y+list.height, 'form sits below dashboard');
+      const quick=await page.getByRole('heading',{name:'Tindakan pantas'}).locator('..').boundingBox();
+      assert.ok(quick, 'quick actions are visible');
+      if(width < 900)assert.ok(Math.abs(list.x-quick.x)<1 && quick.y>=list.y+list.height,'quick actions stack on narrow screens');
+      else assert.ok(quick.x>=list.x+list.width && Math.abs(quick.y-list.y)<1,'quick actions sit beside campaigns on desktop');
+      assert.equal(await page.getByRole('navigation',{name:'Navigasi studio'}).getByRole('link',{name:'Business DNA'}).count(),1);
       await page.getByRole('link',{name:'Lihat kempen',exact:true}).click();
       assert.equal(new URL(page.url()).hash, '#content-campaign-list');
       for(const control of [
