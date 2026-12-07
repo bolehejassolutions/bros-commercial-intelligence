@@ -706,6 +706,28 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     assert.equal(geminiExport.scenes[0].visual_prompt, gemini.plan.scenes[0].visual_prompt);
     assert.equal(geminiExport.media_verified, false);
     assert.equal(geminiExport.publication_verified, false);
+
+    // Release visual baseline: actual official asset, no horizontal overflow,
+    // and usable touch targets on the same saved campaign and draft form.
+    for(const width of [390, 1366]){
+      await page.setViewportSize({width,height:844});
+      const logo=page.getByRole('img',{name:'Logo rasmi BROS CONTENT'});
+      await logo.waitFor();
+      await page.waitForFunction(()=>[...document.images].some(image=>
+        image.alt==='Logo rasmi BROS CONTENT' && image.complete &&
+        image.naturalWidth===540 && image.naturalHeight===270));
+      assert.equal(await logo.getAttribute('src'),'/bros-content-official.webp');
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+      for(const control of [
+        page.getByRole('link',{name:'Cipta draf kempen',exact:true}),
+        page.getByRole('button',{name:'Simpan draf kempen',exact:true}),
+        geminiCard.getByRole('button',{name:'Eksport teks dan metadata kempen '+geminiTitle}),
+      ]){
+        const box=await control.boundingBox();
+        assert.ok(box?.height>=44,'primary controls must be at least 44px tall');
+      }
+    }
+
     assert.deepEqual((await admin.query('SELECT id FROM content_dev.credit_ledger ORDER BY id')).rows, creditsBeforeJob.rows);
   } catch (error) {
     t.diagnostic(nextOutput);
