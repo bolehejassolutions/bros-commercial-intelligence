@@ -8,6 +8,7 @@ import {join, relative, sep} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
+import {createContentGeminiDevGenerator} from '../../lib/content/neon-content-gemini-dev.ts';
 import pg from 'pg';
 import {createContentCampaignPlanner} from '../../lib/content/neon-content-generation-orchestrator.ts';
 import {createContentGeneratedOutputWriter} from '../../lib/content/neon-content-generated-output-writer.ts';
@@ -80,7 +81,7 @@ async function prepareFixtureApp(root) {
   const fixtureSource = './' + relative(root, join(repo, 'tests/browser/fixture-runtime.ts')).split(sep).join('/');
   const repoSource = './' + relative(root, repo).split(sep).join('/');
   const pageDirectory = join(root, 'app/content/dev');
-  await mkdir(pageDirectory, {recursive: true});
+  await Promise.all([mkdir(pageDirectory, {recursive: true}), mkdir(join(root, 'public'), {recursive: true})]);
   await Promise.all([
     writeFile(join(root, 'tsconfig.json'), JSON.stringify({
       extends: join(repo, 'tsconfig.json'),
@@ -90,11 +91,13 @@ async function prepareFixtureApp(root) {
           '@/lib/content/neon-content-sdk-auth-server.ts': [fixtureSource],
           '@/lib/content/neon-content-restricted-adapters.ts': [fixtureSource],
           '@/lib/content/neon-content-job-submitter-server.ts': [fixtureSource],
+          '@/lib/content/neon-content-public-runner.ts': [fixtureSource],
           '@/*': [repoSource + '/*'],
         },
       },
       include: ['app/**/*.ts', 'app/**/*.tsx'],
     })),
+    cp(join(repo, 'public/bros-content-official.webp'), join(root, 'public/bros-content-official.webp')),
     cp(join(repo, 'app/layout.tsx'), join(root, 'app/layout.tsx')),
     cp(join(repo, 'app/globals.css'), join(root, 'app/globals.css')),
     writeFile(join(pageDirectory, 'page.tsx'),
@@ -654,8 +657,146 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     await page.getByRole('button', {name: 'Halaman sebelumnya'}).click();
     await page.getByRole('button', {name: 'Halaman seterusnya'}).waitFor();
     assert.equal(await page.getByRole('heading', {name: /^Kempen halaman /}).count(), 100);
+    // Replay the captured Gemini Free synthetic response through the actual
+    // CONTENT page, without any provider key or network call in CI.
+    const capture = JSON.parse(await readFile(new URL('./fixtures/gemini-free-synthetic.json', import.meta.url), 'utf8'));
+    assert.equal(capture.synthetic, true);
+    assert.equal(capture.model, 'gemini-3.1-flash-lite');
+    const geminiWorkspace = randomUUID();
+    const geminiWorkspaceName = 'Kedai Jahit Rekaan - Gemini ' + geminiWorkspace.slice(0, 8);
+    const geminiTitle = 'Semak ukuran sebelum menjahit';
+    const geminiDna = {brand_name: 'Kedai Jahit Rekaan', audience: {segment: 'Pelanggan jahitan'}};
+    const geminiBrief = {product_service: geminiTitle, audience: 'Pelanggan jahitan',
+      description: 'Situasi rekaan tentang ukuran kain', problem: 'Ukuran belum disemak',
+      objective: 'Ajar pelanggan cara semak ukuran', duration_days: 1, platforms: ['instagram']};
+    await admin.query(`INSERT INTO content_dev.workspaces
+      (id, tenant_id, owner_principal_id, name, business_dna) VALUES ($1, $2, $3, $4, $5)`,
+      [geminiWorkspace, tenant, owner, geminiWorkspaceName, geminiDna]);
+    const replies = [capture.output, capture.qc];
+    const geminiPlanner = createContentCampaignPlanner(createContentGeminiDevGenerator(
+      {enabled:true,dataMode:'synthetic-only',apiKey:'ci_fixture_never_sent_000000'},
+      async (_endpoint, request) => {
+        const payload = JSON.parse(String(request?.body));
+        assert.equal(payload.generationConfig.responseMimeType, 'application/json');
+        assert.match(payload.contents[0].parts[0].text, /Kedai Jahit Rekaan|Pelanggan jahitan/);
+        assert.ok(replies.length, 'only generation and quality review are expected');
+        return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(replies.shift())}]}}]});
+      },
+    ));
+    const gemini = await geminiPlanner(geminiBrief, geminiDna);
+    assert.equal(replies.length, 0);
+    const geminiReceipt = await createContentGeneratedOutputWriter(createContentTransaction(writer))(
+      {userId: owner, authenticated: true}, geminiWorkspace, 'gemini-captured-' + geminiWorkspace,
+      geminiBrief, gemini.plan, gemini.review,
+    );
+    await page.reload();
+    await page.getByRole('button', {name: geminiWorkspaceName, exact: true}).click();
+    const geminiCard = page.getByRole('article').filter({has: page.getByRole('heading', {name: geminiTitle, exact: true})});
+    await geminiCard.getByText('Lihat kandungan kempen', {exact: true}).click();
+    for (const content of [
+      gemini.plan.strategy.core_message, gemini.plan.angles[0].title, gemini.plan.scripts[0].title,
+      gemini.plan.scenes[0].narration, gemini.plan.visuals[0].prompt, gemini.plan.captions[0].caption,
+      gemini.plan.publish_plan[0].objective,
+    ]) await geminiCard.getByText(content, {exact: false}).first().waitFor();
+    const geminiDownload = page.waitForEvent('download');
+    await geminiCard.getByRole('button', {name: 'Eksport teks dan metadata kempen ' + geminiTitle}).click();
+    const geminiExport = JSON.parse(await readFile(await (await geminiDownload).path(), 'utf8'));
+    assert.equal(geminiExport.format, 'bros-content-campaign-handoff-v1');
+    assert.equal(geminiExport.campaign.id, geminiReceipt.id);
+    assert.equal(geminiExport.workspace_id, geminiWorkspace);
+    assert.equal(geminiExport.scenes[0].narration, gemini.plan.scenes[0].narration);
+    assert.equal(geminiExport.scenes[0].visual_prompt, gemini.plan.scenes[0].visual_prompt);
+    assert.equal(geminiExport.media_verified, false);
+    assert.equal(geminiExport.publication_verified, false);
+
+    // Release visual baseline: actual official asset, no horizontal overflow,
+    // and usable touch targets on the same saved campaign and draft form.
+    for(const width of [390, 1366]){
+      await page.setViewportSize({width,height:844});
+      const logo=page.getByRole('img',{name:'Logo rasmi BROS CONTENT'});
+      await logo.waitFor();
+      const image = await logo.evaluate(async element=>{
+        await element.decode();
+        return [element.naturalWidth, element.naturalHeight];
+      });
+      assert.deepEqual(image,[540,270]);
+      assert.equal(await logo.getAttribute('src'),'/bros-content-official.webp');
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+      for(const control of [
+        page.getByRole('link',{name:'Cipta draf kempen',exact:true}),
+        page.getByRole('button',{name:'Simpan draf kempen',exact:true}),
+        geminiCard.getByRole('button',{name:'Eksport teks dan metadata kempen '+geminiTitle}),
+      ]){
+        const box=await control.boundingBox();
+        assert.ok(box?.height>=44,'primary controls must be at least 44px tall');
+      }
+    }
+
+    assert.deepEqual((await admin.query('SELECT id FROM content_dev.credit_ledger ORDER BY id')).rows, creditsBeforeJob.rows);
   } catch (error) {
     t.diagnostic(nextOutput);
     throw error;
   }
+});
+
+test('owner uses the public preset button to generate and reopen a draft, with no wallet activity', {timeout:150000}, async t=>{
+ const {contentOnlyTenant}=await import('../../lib/content/neon-content-public-dispatch.ts');
+ const admin=new pg.Pool({connectionString:databaseUrl('CONTENT_ADMIN_DB_URL','postgres')});
+ t.after(()=>admin.end());
+ const [actor,workspace,session]=Array.from({length:3},()=>randomUUID());
+ await admin.query("INSERT INTO bci_dev.tenant_memberships(tenant_id,principal_id,product) VALUES($1,$2,'content')",[contentOnlyTenant,actor]);
+ await admin.query("INSERT INTO content_dev.workspaces(id,tenant_id,owner_principal_id,name,business_dna) VALUES($1,$2,$3,'Public Preview','{\"brand_name\":\"PRIVATE_BROWSER_SENTINEL\"}')",[workspace,contentOnlyTenant,actor]);
+ const wallet=async()=>(await admin.query('SELECT id FROM content_dev.credit_ledger ORDER BY id')).rows;
+ const before=await wallet();
+ const scratch=join(repo,'.tmp');
+ await mkdir(scratch,{recursive:true});
+ const root=await mkdtemp(join(scratch,'content-public-browser-'));
+ await prepareFixtureApp(root);
+ const port=await findLocalPort();
+ const origin='http://localhost:'+port;
+ const child=spawn(process.execPath,[join(repo,'node_modules/next/dist/bin/next'),'dev','--webpack','--hostname','127.0.0.1','--port',String(port)],{
+  cwd:root,windowsHide:true,env:{
+   PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,TEMP:process.env.TEMP,TMP:process.env.TMP,
+   NEXT_TELEMETRY_DISABLED:'1',VERCEL_ENV:'preview',CONTENT_DEV_API_ENABLED:'true',CONTENT_PG_INTEGRATION_CI:'disposable_only',
+   CONTENT_BROWSER_OWNER_ID:actor,CONTENT_BROWSER_OWNER_SESSION:session,CONTENT_DEV_JOB_HISTORY_ENABLED:'true',
+   CONTENT_DEV_JOB_SUBMISSION_ENABLED:'true',CONTENT_DEV_PUBLIC_AUTO_ENABLED:'true',
+   CONTENT_READER_DB_URL:databaseUrl('CONTENT_READER_DB_URL','content_dev_reader_v2'),
+   CONTENT_DRAFT_DB_URL:databaseUrl('CONTENT_DRAFT_DB_URL','content_dev_draft_writer_v2'),
+   CONTENT_JOB_WRITER_DB_URL:databaseUrl('CONTENT_JOB_WRITER_DB_URL','content_dev_job_writer_v2'),
+   CONTENT_JOB_PLAN_DB_URL:databaseUrl('CONTENT_JOB_PLAN_DB_URL','content_dev_job_plan_worker_v1'),
+  }});
+ let nextOutput='';
+ for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{nextOutput=(nextOutput+data).slice(-6500);});
+ const stopped=new Promise(resolve=>{child.once('exit',resolve);child.once('error',resolve);});
+ t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill();await stopped;await rm(root,{recursive:true,force:true,maxRetries:5});});
+ const {chromium}=await import(process.env.CONTENT_BROWSER_PLAYWRIGHT_MODULE||'playwright');
+ const browser=await chromium.launch({executablePath:process.env.CONTENT_BROWSER_CHROMIUM});
+ t.after(()=>browser.close());
+ try{
+  await waitForNext(origin,child);
+  const context=await browser.newContext();
+  await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  await context.addCookies([{name:'content-browser-fixture',value:session,url:origin,httpOnly:true}]);
+  const page=await context.newPage();
+  await page.goto(origin+'/content/dev');
+  await page.getByRole('button',{name:'Isi contoh awam: Susulan selepas beri harga'}).click({timeout:30000});
+  await page.getByRole('button',{name:'Simpan draf kempen',exact:true}).click();
+  const article=page.getByRole('article').filter({has:page.getByRole('heading',{name:'BROS SELL',exact:true})});
+  await article.getByText('Sejarah penjanaan',{exact:true}).click();
+  await article.getByRole('button',{name:'Jana daripada bahan awam'}).click();
+  await article.getByText('Permintaan diterima.',{exact:true}).waitFor();
+  for(let i=0;i<40;i++){
+   const {rows}=await admin.query('SELECT status FROM content_dev.generation_jobs WHERE tenant_id=$1 AND requested_by=$2',[contentOnlyTenant,actor]);
+   assert.notEqual(rows[0]?.status,'failed');
+   if(rows[0]?.status==='completed')break;
+   if(i===39)assert.fail('public worker did not finish');
+   await delay(300);
+  }
+  await article.getByRole('button',{name:'Muat semula sejarah'}).click();
+  await article.getByRole('button',{name:'Muatkan hasil kempen'}).click();
+  await page.reload();
+  await article.getByText('Lihat kandungan kempen',{exact:true}).click();
+  await article.getByText('Pakar jahitan teliti yang mengutamakan kepuasan pelanggan melalui ketepatan.',{exact:false}).waitFor();
+  assert.deepEqual(await wallet(),before);
+ }catch(error){throw new Error('Public Preview acceptance failed: '+nextOutput,{cause:error});}
 });

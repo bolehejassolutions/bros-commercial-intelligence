@@ -1,3 +1,4 @@
+import {usesContentSupabasePreview,handleContentSupabasePreviewAuth} from '@/lib/content/content-private-preview-session.ts';
 /** Preview-only same-origin Neon Auth bridge for the isolated BROS CONTENT app.
  * Keep disabled until a distinct cookie secret and approved Preview flag are configured.
  * No /auth (legacy Supabase callback) or production domain is modified.
@@ -20,6 +21,7 @@ export async function GET(request:Request,context:{params:Promise<{path:string[]
  if(!isContentDevPreviewEnabled(process.env.VERCEL_ENV,process.env.CONTENT_DEV_API_ENABLED))return reply(404,'not_found');
  try{
   const params=await context.params;
+  if(usesContentSupabasePreview())return await handleContentSupabasePreviewAuth(request,params.path);
   if(!permitsAuthOperation('GET',params.path))return reply(404,'not_found');
   return await getContentNeonAuth().handler().GET(request,{params:Promise.resolve(params)});
  }
@@ -29,6 +31,7 @@ export async function POST(request:Request,context:{params:Promise<{path:string[
  if(!isContentDevPreviewEnabled(process.env.VERCEL_ENV,process.env.CONTENT_DEV_API_ENABLED))return reply(404,'not_found');
  try{
   const params=await context.params;
+  if(usesContentSupabasePreview())return await handleContentSupabasePreviewAuth(request,params.path);
   if(!permitsAuthOperation('POST',params.path))return reply(404,'not_found');
   return await getContentNeonAuth().handler().POST(request,{params:Promise.resolve(params)});
  }

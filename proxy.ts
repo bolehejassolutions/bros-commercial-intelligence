@@ -3,6 +3,7 @@ import { updateSession } from "@/lib/supabase/proxy";
 import { usesNeonPreviewAuthentication } from "@/lib/bci/neon-preview-route-policy";
 import {requiresContentNeonMiddleware,isContentDevPreviewEnabled} from "@/lib/content/neon-content-auth-gate";
 import {getContentNeonAuth} from "@/lib/content/neon-content-sdk-auth-server";
+import {contentPrivatePreviewOrigin,usesContentSupabasePreview} from "@/lib/content/content-private-preview-session";
 
 export async function proxy(request: NextRequest) {
   // Dedicated CONTENT Neon Auth is isolated to Preview and its exact own paths.
@@ -11,6 +12,12 @@ export async function proxy(request: NextRequest) {
   if (requiresContentNeonMiddleware(request.nextUrl.pathname)) {
     if (!isContentDevPreviewEnabled(process.env.VERCEL_ENV,process.env.CONTENT_DEV_API_ENABLED))
       return new NextResponse(null,{status:404,headers:{'cache-control':'no-store'}});
+    if(usesContentSupabasePreview()){
+      const origin=contentPrivatePreviewOrigin();
+      if(!origin||request.nextUrl.origin!==origin)
+        return new NextResponse(null,{status:404,headers:{'cache-control':'no-store'}});
+      return NextResponse.next({request});
+    }
     try {
       return await getContentNeonAuth().middleware({loginUrl:'/content/dev/sign-in'})(request);
     } catch {
