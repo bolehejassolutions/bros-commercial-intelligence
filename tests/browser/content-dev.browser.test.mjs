@@ -81,7 +81,7 @@ async function prepareFixtureApp(root) {
   const fixtureSource = './' + relative(root, join(repo, 'tests/browser/fixture-runtime.ts')).split(sep).join('/');
   const repoSource = './' + relative(root, repo).split(sep).join('/');
   const pageDirectory = join(root, 'app/content/dev');
-  await mkdir(pageDirectory, {recursive: true});
+  await Promise.all([mkdir(pageDirectory, {recursive: true}), mkdir(join(root, 'public'), {recursive: true})]);
   await Promise.all([
     writeFile(join(root, 'tsconfig.json'), JSON.stringify({
       extends: join(repo, 'tsconfig.json'),
@@ -96,6 +96,7 @@ async function prepareFixtureApp(root) {
       },
       include: ['app/**/*.ts', 'app/**/*.tsx'],
     })),
+    cp(join(repo, 'public/bros-content-official.webp'), join(root, 'public/bros-content-official.webp')),
     cp(join(repo, 'app/layout.tsx'), join(root, 'app/layout.tsx')),
     cp(join(repo, 'app/globals.css'), join(root, 'app/globals.css')),
     writeFile(join(pageDirectory, 'page.tsx'),
@@ -713,9 +714,11 @@ test('browser verifies authenticated campaign content, draft persistence and ten
       await page.setViewportSize({width,height:844});
       const logo=page.getByRole('img',{name:'Logo rasmi BROS CONTENT'});
       await logo.waitFor();
-      await page.waitForFunction(()=>[...document.images].some(image=>
-        image.alt==='Logo rasmi BROS CONTENT' && image.complete &&
-        image.naturalWidth===540 && image.naturalHeight===270));
+      const image = await logo.evaluate(async element=>{
+        await element.decode();
+        return [element.naturalWidth, element.naturalHeight];
+      });
+      assert.deepEqual(image,[540,270]);
       assert.equal(await logo.getAttribute('src'),'/bros-content-official.webp');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= document.documentElement.clientWidth));
       for(const control of [
