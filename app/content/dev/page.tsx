@@ -8,14 +8,21 @@ export const dynamic='force-dynamic';
 export default async function ContentDevPage(){
  const verify=createContentPreviewSessionVerifier();
  const principal=await verify(await getContentPreviewPageRequest());
- if(!principal)return <main style={{padding:32,fontFamily:'system-ui'}}>
-  <h1>BROS CONTENT</h1><p>{usesContentSupabasePreview()?'Sesi Preview belum disahkan.':'Sesi Neon Auth belum disahkan.'}</p>
-  <a href="/content/dev/sign-in">Log masuk ke DEVELOPMENT</a>
+ const ownerRelease=getContentOwnerReleaseOrigin(process.env)!==null;
+ if(!principal)return <main className="content-neon-shell" lang="ms">
+  <section className="content-neon-hero content-neon-sign-in">
+   <div>
+    <span className="content-neon-badge">{ownerRelease?'STUDIO KANDUNGAN · AKSES PEMILIK':'RUANG UJIAN'}</span>
+    <h1>BROS CONTENT</h1>
+    <p>{ownerRelease?'Log masuk untuk membuka ruang kerja anda.':usesContentSupabasePreview()?'Sesi Preview belum disahkan.':'Sesi Neon Auth belum disahkan.'}</p>
+    <a className="content-neon-action" href="/content/dev/sign-in">{ownerRelease?'Log masuk':'Log masuk ke DEVELOPMENT'}</a>
+   </div>
+  </section>
  </main>;
  const preview = isContentRuntimeEnabled(process.env);
  const autoRequested=process.env.CONTENT_DEV_PUBLIC_AUTO_ENABLED==='true';
  const autoEnabled=autoRequested&&createContentPublicRunner()?.scope.principalId===principal.userId;
- return <ContentWorkspaceClient ownerRelease={getContentOwnerReleaseOrigin(process.env)!==null}
+ return <ContentWorkspaceClient ownerRelease={ownerRelease}
   jobHistoryEnabled={preview && process.env.CONTENT_DEV_JOB_HISTORY_ENABLED === 'true'}
   publicAutoEnabled={autoEnabled}
   jobSubmissionEnabled={preview && process.env.CONTENT_DEV_JOB_SUBMISSION_ENABLED === 'true' && (!autoRequested||autoEnabled)}

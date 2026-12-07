@@ -44,7 +44,7 @@ type Scene={id:string;content_item_id:string;scene_number?:number;narration?:str
 type Details={workspace:Workspace;campaigns:Campaign[];contentItems:ContentItem[];scenes:Scene[];nextCursor?:string|null};
 type Draft={product_service:string;audience:string;description:string;problem:string;objective:string;duration_days:number;platforms:string[]};
 const initialDraft:Draft={product_service:'',audience:'',description:'',problem:'',objective:'',duration_days:7,platforms:['facebook']};
-const card:React.CSSProperties={background:'#14243a',border:'1px solid #34445c',borderRadius:14,padding:20};
+const card:React.CSSProperties={background:'#101c2a',border:'1px solid #2a4051',borderRadius:16,padding:'clamp(15px,3vw,23px)'};
 const field:React.CSSProperties={width:'100%',padding:'11px 12px',border:'1px solid #526580',borderRadius:7,color:'#edf7ff',background:'#0c1828',font:'inherit'};
 const accent='#67e8f9';
 const expiredSession='Sesi tamat. Sila log masuk semula.';
@@ -356,30 +356,24 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
    setError(e instanceof Error?e.message:'Ralat menyimpan draf.');}
   finally{setSaving(false);}
  }
- return <main className="content-neon-shell" style={{minHeight:'100vh',background:'#07111e',color:'#edf7ff',padding:'30px 18px 80px',fontFamily:'system-ui,Segoe UI,sans-serif'}}>
-  <div style={{maxWidth:1080,margin:'0 auto',display:'grid',gap:22}}>
+ return <main className="content-neon-shell" lang="ms">
+  <div className="content-neon-container">
    <header className="content-neon-hero">
-    <Image src="/bros-content-official.webp" alt="Logo rasmi BROS CONTENT" width={540} height={270} className="content-neon-logo" priority unoptimized/>
     <div>
-     <span className="content-neon-badge">{ownerRelease?'NEON · AKSES PEMILIK':'PREVIEW NEON · RUANG UJIAN'}</span>
-     <h1 style={{fontSize:'clamp(28px,5vw,43px)',margin:'8px 0'}}>{ownerRelease?'BROS CONTENT':'BROS CONTENT DEV'}</h1>
-     <p style={{color:'#bfd0df',margin:'0 0 14px'}}>Rancang, simpan dan buka semula kandungan kempen anda.</p>
-     {indexReady&&<a className="content-neon-action" href="#content-new-campaign-draft">Cipta draf kempen</a>}
+     <span className="content-neon-badge">{ownerRelease?'STUDIO KANDUNGAN · AKSES PEMILIK':'PREVIEW NEON · RUANG UJIAN'}</span>
+     <h1>{ownerRelease?'BROS CONTENT':'BROS CONTENT DEV'}</h1>
+     <p>Rancang kempen, susun idea dan sambung draf bila-bila masa.</p>
+     {indexReady&&<nav className="content-neon-nav" aria-label="Navigasi kempen">
+      <a className="content-neon-action" href="#content-new-campaign-draft">Cipta draf kempen</a>
+      <a className="content-neon-secondary" href="#content-campaign-list">Lihat kempen</a>
+     </nav>}
     </div>
+    <Image src="/bros-content-official.webp" alt="Logo rasmi BROS CONTENT" width={540} height={270} className="content-neon-logo" priority unoptimized/>
    </header>
-   <style>{`
-    .content-neon-shell .content-neon-hero{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:clamp(16px,3vw,32px);padding:clamp(18px,4vw,36px);border:1px solid #215566;border-radius:18px;background:radial-gradient(ellipse at top left,#103746 0%,#0d1b2d 66%)}
-    .content-neon-shell .content-neon-logo{display:block;width:clamp(120px,18vw,220px);height:auto;max-width:100%}
-    .content-neon-shell .content-neon-badge{display:inline-block;color:#a5f3fc;font-size:.73rem;font-weight:700;letter-spacing:.075em}
-    .content-neon-shell .content-neon-action{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:8px;background:#67e8f9;color:#07111e;font-weight:700;text-decoration:none}
-    .content-neon-shell button,.content-neon-shell summary{min-height:44px;max-width:100%;overflow-wrap:anywhere}
-    .content-neon-shell :is(button,a,summary,input,textarea,select):focus-visible{outline:2px solid #a5f3fc;outline-offset:3px}
-    .content-neon-shell #content-new-campaign-draft{scroll-margin:18px;min-width:0}
-    @media(max-width:520px){.content-neon-shell .content-neon-hero{grid-template-columns:minmax(0,1fr);gap:12px}.content-neon-shell .content-neon-logo{width:128px}.content-neon-shell .content-neon-action{width:100%;box-sizing:border-box;justify-content:center}}
-   `}</style>
    {error&&<div role="alert" style={{...card,borderColor:'#ad665d',color:'#ffd0cb'}}>{error}{error===expiredSession&&
     <> <a href="/content/dev/sign-in" style={{color:accent}}>Log masuk</a></>}</div>}
    {notice&&<div role="status" style={{...card,borderColor:'#679c88'}}>{notice}</div>}
+   <div className="content-neon-context">
    <section style={card} aria-label="Pilih ruang kerja">
     <h2 style={{fontSize:19,marginTop:0}}>Ruang kerja</h2>
     {loading?<p role="status">Sedang memuatkan…</p>:indexError?<div role="alert" style={{border:'1px solid #ad665d',padding:12,borderRadius:8}}>
@@ -396,8 +390,9 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
    </section>
    {indexReady&&detailLoad.status==='ready'&&isContentWorkspaceDetailCurrent(selected,detailLoad)&&
     <BusinessProfile data={detailLoad.data.workspace.business_dna}/>}
-   {indexReady&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,420px),1fr))',gap:20,alignItems:'start'}}>
-    <section style={card}>
+   </div>
+   {indexReady&&<div className="content-neon-grid">
+    <section id="content-campaign-list" style={card}>
      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
       <h2 style={{fontSize:20,marginTop:0}}>Kempen sedia ada</h2>
       <button type="button" aria-label="Muat semula kempen workspace ini"
@@ -470,7 +465,7 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
     {isContentDraftWorkspaceSettled(selected,previousWorkspaceRef.current)?<section id="content-new-campaign-draft" style={card}>
      <h2 style={{fontSize:20,marginTop:0}}>Draf kempen baharu</h2>
      {publicAutoEnabled&&<div style={{marginBottom:16}}>
-      <button type="button" disabled={saving||!indexReady}
+      <button className="content-neon-preset" type="button" disabled={saving||!indexReady}
        onClick={()=>setDraft({...publicSellFollowupV1.brief,platforms:[...publicSellFollowupV1.brief.platforms]})}>
        Isi contoh awam: Susulan selepas beri harga
       </button>
