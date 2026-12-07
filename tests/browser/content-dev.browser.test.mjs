@@ -91,6 +91,7 @@ async function prepareFixtureApp(root) {
           '@/lib/content/neon-content-sdk-auth-server.ts': [fixtureSource],
           '@/lib/content/neon-content-restricted-adapters.ts': [fixtureSource],
           '@/lib/content/neon-content-job-submitter-server.ts': [fixtureSource],
+          '@/lib/content/neon-content-public-runner.ts': [fixtureSource],
           '@/*': [repoSource + '/*'],
         },
       },
@@ -736,4 +737,65 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     t.diagnostic(nextOutput);
     throw error;
   }
+});
+
+test('owner uses the public preset button to generate and reopen a draft, with no wallet activity', {timeout:150000}, async t=>{
+ const {contentOnlyTenant}=await import('../../lib/content/neon-content-public-dispatch.ts');
+ const admin=new pg.Pool({connectionString:databaseUrl('CONTENT_ADMIN_DB_URL','postgres')});
+ t.after(()=>admin.end());
+ const [actor,workspace,session]=Array.from({length:3},()=>randomUUID());
+ await admin.query("INSERT INTO bci_dev.tenant_memberships(tenant_id,principal_id,product) VALUES($1,$2,'content')",[contentOnlyTenant,actor]);
+ await admin.query("INSERT INTO content_dev.workspaces(id,tenant_id,owner_principal_id,name,business_dna) VALUES($1,$2,$3,'Public Preview','{\"brand_name\":\"PRIVATE_BROWSER_SENTINEL\"}')",[workspace,contentOnlyTenant,actor]);
+ const wallet=async()=>(await admin.query('SELECT id FROM content_dev.credit_ledger ORDER BY id')).rows;
+ const before=await wallet();
+ const scratch=join(repo,'.tmp');
+ await mkdir(scratch,{recursive:true});
+ const root=await mkdtemp(join(scratch,'content-public-browser-'));
+ await prepareFixtureApp(root);
+ const port=await findLocalPort();
+ const origin='http://localhost:'+port;
+ const child=spawn(process.execPath,[join(repo,'node_modules/next/dist/bin/next'),'dev','--webpack','--hostname','127.0.0.1','--port',String(port)],{
+  cwd:root,windowsHide:true,env:{
+   PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,TEMP:process.env.TEMP,TMP:process.env.TMP,
+   NEXT_TELEMETRY_DISABLED:'1',VERCEL_ENV:'preview',CONTENT_DEV_API_ENABLED:'true',CONTENT_PG_INTEGRATION_CI:'disposable_only',
+   CONTENT_BROWSER_OWNER_ID:actor,CONTENT_BROWSER_OWNER_SESSION:session,CONTENT_DEV_JOB_HISTORY_ENABLED:'true',
+   CONTENT_DEV_JOB_SUBMISSION_ENABLED:'true',CONTENT_DEV_PUBLIC_AUTO_ENABLED:'true',
+   CONTENT_READER_DB_URL:databaseUrl('CONTENT_READER_DB_URL','content_dev_reader_v2'),
+   CONTENT_DRAFT_DB_URL:databaseUrl('CONTENT_DRAFT_DB_URL','content_dev_draft_writer_v2'),
+   CONTENT_JOB_WRITER_DB_URL:databaseUrl('CONTENT_JOB_WRITER_DB_URL','content_dev_job_writer_v2'),
+   CONTENT_JOB_PLAN_DB_URL:databaseUrl('CONTENT_JOB_PLAN_DB_URL','content_dev_job_plan_worker_v1'),
+  }});
+ let nextOutput='';
+ for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{nextOutput=(nextOutput+data).slice(-6500);});
+ const stopped=new Promise(resolve=>{child.once('exit',resolve);child.once('error',resolve);});
+ t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill();await stopped;await rm(root,{recursive:true,force:true,maxRetries:5});});
+ const {chromium}=await import(process.env.CONTENT_BROWSER_PLAYWRIGHT_MODULE||'playwright');
+ const browser=await chromium.launch({executablePath:process.env.CONTENT_BROWSER_CHROMIUM});
+ t.after(()=>browser.close());
+ try{
+  await waitForNext(origin,child);
+  const context=await browser.newContext();
+  await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  await context.addCookies([{name:'content-browser-fixture',value:session,url:origin,httpOnly:true}]);
+  const page=await context.newPage();
+  await page.goto(origin+'/content/dev');
+  await page.getByRole('button',{name:'Isi contoh awam: Susulan selepas beri harga'}).click({timeout:30000});
+  await page.getByRole('button',{name:'Simpan draf kempen',exact:true}).click();
+  const article=page.getByRole('article').filter({has:page.getByRole('heading',{name:'BROS SELL',exact:true})});
+  await article.getByText('Sejarah penjanaan',{exact:true}).click();
+  await article.getByRole('button',{name:'Jana daripada bahan awam'}).click();
+  await article.getByText('Permintaan diterima.',{exact:true}).waitFor();
+  for(let i=0;i<40;i++){
+   const {rows}=await admin.query('SELECT status FROM content_dev.generation_jobs WHERE tenant_id=$1 AND requested_by=$2',[contentOnlyTenant,actor]);
+   assert.notEqual(rows[0]?.status,'failed');
+   if(rows[0]?.status==='completed')break;
+   if(i===39)assert.fail('public worker did not finish');
+   await delay(300);
+  }
+  await article.getByRole('button',{name:'Muat semula sejarah'}).click();
+  await article.getByRole('button',{name:'Muatkan hasil kempen'}).click();
+  await page.reload();
+  await article.getByText('Pakar jahitan teliti yang mengutamakan kepuasan pelanggan melalui ketepatan.',{exact:false}).waitFor();
+  assert.deepEqual(await wallet(),before);
+ }catch(error){throw new Error('Public Preview acceptance failed: '+nextOutput,{cause:error});}
 });

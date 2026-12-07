@@ -11,10 +11,7 @@ import {createHostedContentGeminiPilot} from '../lib/content/neon-content-hosted
 import {createHostedPublicGeminiPlanner} from '../lib/content/neon-content-hosted-public-gemini.mjs';
 import {processReviewedContentJob} from '../lib/content/neon-content-reviewed-job.ts';
 
-// Direct compute of br-delicate-lab-biwep7he in purple-silence-41413005 (synthetic-only).
-const host = 'ep-snowy-mud-bi38acsz.c-5.ap-southeast-1.aws.neon.tech';
-const user = 'content_dev_job_plan_worker_v1';
-const database = 'bros_intelligence_dev';
+import {parseContentHostedPlanConnection} from '../lib/content/neon-content-hosted-plan-connection.ts';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const usage = 'npm run content:hosted-dev-job -- <tenant-uuid> <job-uuid> <reviewed-job.json>\n' +
   'npm run content:hosted-dev-job -- --check <tenant-uuid>\n' +
@@ -24,16 +21,8 @@ const usage = 'npm run content:hosted-dev-job -- <tenant-uuid> <job-uuid> <revie
 class InputError extends Error {}
 
 function connection(env) {
-  const raw = env.CONTENT_HOSTED_DEV_PLAN_DATABASE_URL;
-  const db = raw && URL.canParse(raw) ? new URL(raw) : null;
-  if (env.CONTENT_HOSTED_DEV_WORKER_ENABLED !== 'true' || env.VERCEL_ENV === 'production' ||
-      !db || db.protocol !== 'postgresql:' || db.hostname !== host || (db.port && db.port !== '5432') ||
-      db.username !== user || !db.password || db.pathname !== '/' + database ||
-      !['?sslmode=require','?sslmode=verify-full'].includes(db.search) || db.hash)
-    throw new InputError('Expected an enabled hosted DEV worker and its direct, restricted TLS login.');
-  // Pass fields individually so a URI option cannot replace TLS verification.
-  return {host, port:5432, database, user, password:decodeURIComponent(db.password),
-    ssl:{rejectUnauthorized:true, servername:host}, max:1, connectionTimeoutMillis:5000};
+  try { return parseContentHostedPlanConnection(env); }
+  catch { throw new InputError('Expected an enabled hosted DEV worker and its direct, restricted TLS login.'); }
 }
 
 async function reviewedPlanner(file, tenantId, jobId) {

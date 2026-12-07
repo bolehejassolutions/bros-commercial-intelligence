@@ -27,7 +27,7 @@ export function getContentNeonAuth() {
   };
 }
 
-function fixturePool(role: FixtureRole | 'content_dev_job_writer_v2', connectionString: string | undefined) {
+function fixturePool(role: FixtureRole | 'content_dev_job_writer_v2' | 'content_dev_job_plan_worker_v1', connectionString: string | undefined) {
   const url = new URL(connectionString ?? '');
   if (
     process.env.CONTENT_PG_INTEGRATION_CI !== 'disposable_only'
@@ -40,9 +40,9 @@ function fixturePool(role: FixtureRole | 'content_dev_job_writer_v2', connection
   return new Pool({connectionString, max: 2, connectionTimeoutMillis: 5000});
 }
 
-export function createContentJobSubmitter() {
+export function createContentJobSubmitter(tenantId?:string) {
   const pool = fixturePool('content_dev_job_writer_v2', process.env.CONTENT_JOB_WRITER_DB_URL);
-  return {submit: createPooledContentJobSubmitter(pool), close: () => pool.end()};
+  return {submit: createPooledContentJobSubmitter(pool,tenantId), close: () => pool.end()};
 }
 
 export function createRestrictedContentAdapters(role: FixtureRole) {
@@ -56,4 +56,31 @@ export function createRestrictedContentAdapters(role: FixtureRole) {
     createDraft: role === 'content_dev_draft_writer_v2' ? createContentCampaignDraftWriter(transaction) : null,
     close: () => pool.end(),
   };
+}
+
+import {processReviewedContentJob} from '../../lib/content/neon-content-reviewed-job.ts';
+import {prepareContentPublicDispatch,contentOnlyTenant} from '../../lib/content/neon-content-public-dispatch.ts';
+import {createHostedPublicGeminiPlanner} from '../../lib/content/neon-content-hosted-public-gemini.mjs';
+import sample from './fixtures/gemini-free-synthetic.json';
+
+export function createContentPublicRunner(){
+ const principalId=process.env.CONTENT_BROWSER_OWNER_ID;
+ if(process.env.CONTENT_PG_INTEGRATION_CI!=='disposable_only'||process.env.CONTENT_DEV_PUBLIC_AUTO_ENABLED!=='true'||!principalId)
+  return null;
+ const scope={principalId,tenantId:contentOnlyTenant};
+ const dispatch=prepareContentPublicDispatch(scope,async jobId=>{
+  const pool=fixturePool('content_dev_job_plan_worker_v1',process.env.CONTENT_JOB_PLAN_DB_URL);
+  const planCampaign=createHostedPublicGeminiPlanner({
+   CONTENT_HOSTED_DEV_WORKER_ENABLED:'true',CONTENT_HOSTED_DEV_GEMINI_PUBLIC_ONLY:'true',
+   CONTENT_HOSTED_DEV_GEMINI_FREE_TIER_API_KEY:'AQ.synthetic_browser_fixture_key_only',
+  },scope.tenantId,async (_url:string,options:{body:string})=>{
+   if(options.body.includes('PRIVATE_BROWSER_SENTINEL')||!options.body.includes('BROS SELL'))
+    throw new Error('Unsafe browser fixture request');
+   const plan=options.body.includes('quality-control editor')?sample.qc:sample.output;
+   return new Response(JSON.stringify({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(plan)}]}}]}));
+  });
+  try{await processReviewedContentJob({pool,tenantId:scope.tenantId,jobId,planCampaign});}
+  finally{await pool.end();}
+ });
+ return {scope,dispatch};
 }

@@ -4,6 +4,7 @@
  */
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import Image from 'next/image';
+import {isPublicSellFollowup,publicSellFollowupV1} from '@/lib/content/neon-content-public-preset.ts';
 import CampaignJobs from './content-campaign-jobs';
 import ContentCreativeDraft from './content-creative-draft';
 import ContentFlowPack from './content-flow-pack';
@@ -156,8 +157,8 @@ function ItemBody({item}:{item:ContentItem}){
   Jumlah babak dalam rekod: {typeof obj.count==='number'?obj.count:'—'}</p>;
  return <pre style={{whiteSpace:'pre-wrap',fontSize:12,overflowWrap:'anywhere'}}>{readableBody(body)}</pre>;
 }
-export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionEnabled}:{
- jobHistoryEnabled:boolean;jobSubmissionEnabled:boolean;
+export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionEnabled,publicAutoEnabled=false}:{
+ jobHistoryEnabled:boolean;jobSubmissionEnabled:boolean;publicAutoEnabled?:boolean;
 }){
  const[workspaces,setWorkspaces]=useState<Workspace[]>([]);
  const[selected,setSelected]=useState('');
@@ -451,7 +452,8 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
        </details>
        {jobHistoryEnabled&&<CampaignJobs key={selected+'-'+c.id} workspaceId={selected} campaignId={c.id}
         emptyDraft={c.status==='draft'&&scopedItems.length===0&&[c.strategy,c.angles,c.captions,c.publish_plan].every(value=>value==null)}
-        allowSubmission={jobSubmissionEnabled} onExpired={invalidateExpiredDraftSession}
+        allowSubmission={jobSubmissionEnabled&&(!publicAutoEnabled||isPublicSellFollowup(c))}
+        publicAutoEnabled={publicAutoEnabled} onExpired={invalidateExpiredDraftSession}
         onReloadCampaign={()=>setRefresh(value=>value+1)}/>}
        <CampaignLayers campaign={c} content={scopedItems}/>
        <ContentFlowPack key={selected+'-'+c.id} pack={buildContentFlowPackDraft(selected,c,scopedItems.map(row=>row.item),scopedItems.flatMap(row=>row.scenes))}/>
@@ -467,6 +469,13 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
     </section>
     {isContentDraftWorkspaceSettled(selected,previousWorkspaceRef.current)?<section id="content-new-campaign-draft" style={card}>
      <h2 style={{fontSize:20,marginTop:0}}>Draf kempen baharu</h2>
+     {publicAutoEnabled&&<div style={{marginBottom:16}}>
+      <button type="button" disabled={saving||!indexReady}
+       onClick={()=>setDraft({...publicSellFollowupV1.brief,platforms:[...publicSellFollowupV1.brief.platforms]})}>
+       Isi contoh awam: Susulan selepas beri harga
+      </button>
+      <p style={{fontSize:13}}>Hanya contoh awam yang tak diubah boleh dijana automatik. Draf lain masih boleh disimpan.</p>
+     </div>}
      <form onSubmit={saveDraft} style={{display:'grid',gap:14}}>
       <label>Produk / servis *<input required maxLength={200} style={field} value={draft.product_service}
        onChange={e=>setDraft(d=>({...d,product_service:e.target.value}))}/></label>
