@@ -369,10 +369,11 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
     <a href="#content-studio-home"><span aria-hidden="true">◈</span> Utama</a>
     {indexReady&&<>
      <a href="#content-campaign-list"><span aria-hidden="true">▤</span> Kempen</a>
-     <a href="#content-new-campaign-draft"><span aria-hidden="true">✦</span> Draf baharu</a>
-     {visibleDetail&&<a href="#content-business-profile"><span aria-hidden="true">◎</span> Business DNA</a>}
+     <a href="#content-new-campaign-draft" aria-label="Draf baharu"><span aria-hidden="true">✦</span> <span className="content-neon-desktop-label">Draf baharu</span><span className="content-neon-mobile-label">Draf</span></a>
+     {visibleDetail&&<a href="#content-business-profile" aria-label="Business DNA"><span aria-hidden="true">◎</span> <span className="content-neon-desktop-label">Business DNA</span><span className="content-neon-mobile-label">DNA</span></a>}
     </>}
    </nav>
+   {indexReady&&<a className="content-neon-mobile-fab" href="#content-new-campaign-draft" aria-label="Buka draf baharu">+</a>}
   </aside>
   <div className="content-neon-main">
    <div className="content-neon-topbar">
@@ -396,7 +397,7 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
     </div>
    </header>
    {indexReady&&<section className="content-neon-stats" aria-label="Ringkasan ruang kerja">
-    <div><span aria-hidden="true">◈</span><div><small>Ruang kerja aktif</small><strong>{activeWorkspace?.name??'—'}</strong></div></div>
+    <div><span aria-hidden="true">◈</span><div><small>Ruang kerja aktif</small><strong>{activeWorkspace?.name??'—'}</strong></div>{activeWorkspace&&<b className="content-neon-mobile-active">Aktif</b>}</div>
     <div><span aria-hidden="true">▤</span><div><small>{paged?'Kempen di halaman ini':'Kempen tersimpan'}</small><strong>{visibleDetail?.campaigns.length??'—'}</strong></div></div>
     <div><span aria-hidden="true">✦</span><div><small>{paged?'Draf di halaman ini':'Draf kempen'}</small><strong>{visibleDetail?.campaigns.filter(campaign=>campaign.status==='draft').length??'—'}</strong></div></div>
    </section>}

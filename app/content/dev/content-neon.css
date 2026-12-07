@@ -231,3 +231,55 @@
   .content-neon-studio .content-neon-hero-copy h1 em { color: CanvasText; background: none; }
   .content-neon-studio .content-neon-hero-brand::before, .content-neon-studio .content-neon-orbit { display: none; }
 }
+
+/* Approved Sapphire Aurora phone layout; no desktop or campaign logic changes. */
+.content-neon-mobile-label,.content-neon-mobile-fab,.content-neon-mobile-active{display:none}
+.content-neon-rail-nav .content-neon-desktop-label{color:inherit}
+@media(max-width:610px){
+  html:has(.content-neon-studio){scroll-padding-block-end:calc(76px + env(safe-area-inset-bottom))}
+  .content-neon-studio{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+  .content-neon-studio .content-neon-main{background:radial-gradient(ellipse at 85% 1%,#182453,transparent min(690px,88vw)),#060a1b}
+  .content-neon-studio .content-neon-rail{position:fixed;z-index:6;inset:auto 0 0;display:flex;align-items:center;flex-wrap:nowrap;gap:10px;margin-inline:auto;width:min(100%,555px);min-height:0;background:none;border:0;padding:7px max(10px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));pointer-events:none}
+  .content-neon-studio .content-neon-rail-nav{position:relative;isolation:isolate;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0;flex:1;min-width:0;padding:4px;border:1px solid #58689e;border-radius:18px;background:#131a32f8;box-shadow:0 6px 24px #030615a6;pointer-events:auto;--tabs:1;--current-tab:0}
+  .content-neon-studio .content-neon-rail-nav:has(>a:nth-child(3)){--tabs:3}
+  .content-neon-studio .content-neon-rail-nav:has(>a:nth-child(4)){--tabs:4}
+  .content-neon-studio:has(#content-campaign-list:target) .content-neon-rail-nav{--current-tab:1}
+  .content-neon-studio:has(#content-new-campaign-draft:target) .content-neon-rail-nav{--current-tab:2}
+  .content-neon-studio:has(#content-business-profile:target) .content-neon-rail-nav:has(>a:nth-child(4)){--current-tab:3}
+  .content-neon-studio .content-neon-rail-nav::before{content:"";position:absolute;z-index:-1;inset:4px auto 4px 4px;width:calc((100% - 8px)/var(--tabs));border:1px solid #8295db;border-radius:13px;background:linear-gradient(135deg,#364b86,#242955);pointer-events:none;transform:translateX(calc(var(--current-tab)*100%));transition:transform .35s cubic-bezier(.25,1.14,.49,1)}
+  .content-neon-studio .content-neon-rail-nav a{justify-content:center;gap:3px;min-width:0;min-height:44px;padding:4px 1px;border:0;border-radius:13px;background:transparent;color:#f0f1ff;font-size:.72rem;text-decoration:none;white-space:nowrap}
+  .content-neon-studio .content-neon-rail-nav a:first-child,.content-neon-studio .content-neon-rail-nav a:hover{background:transparent;color:#f0f1ff}
+  .content-neon-studio .content-neon-rail-nav a > span[aria-hidden]{color:#e1e7ff}
+  .content-neon-studio .content-neon-rail-nav .content-neon-desktop-label{display:none}
+  .content-neon-studio .content-neon-rail-nav .content-neon-mobile-label{display:inline;color:inherit}
+  .content-neon-studio .content-neon-mobile-fab{display:grid;place-items:center;flex:0 0 53px;min-height:53px;border:1px solid #b9caff;border-radius:17px;color:white;font-size:1.56rem;font-weight:700;background:linear-gradient(180deg,#ffffff20,transparent 48%),linear-gradient(111deg,#2b55ba,#5743ad);box-shadow:inset 0 1px #edf1ff88,0 8px 22px -7px #6472f0a0;pointer-events:auto;text-decoration:none}
+  .content-neon-studio .content-neon-topbar{min-height:0;padding:15px 0 13px;width:calc(100% - 26px);margin:auto;border:0;background:none}
+  .content-neon-studio .content-neon-topbar strong{font-size:.95rem;letter-spacing:.05em}
+  .content-neon-studio .content-neon-topbar small{font-size:.72rem}
+  .content-neon-studio .content-neon-container{width:calc(100% - 26px);padding-block:0 24px;gap:12px}
+  .content-neon-studio .content-neon-hero{padding:18px 17px 15px;gap:6px;border-radius:21px;background:linear-gradient(177deg,#17264b 0%,#101c3c 52%,#191b45 88%)}
+  .content-neon-studio .content-neon-hero::before{background:radial-gradient(ellipse at 16% 8%,#5c8afe25,transparent 44%),radial-gradient(ellipse at 81% 86%,#7655d253,transparent 60%)}
+  .content-neon-studio .content-neon-hero::after{mask-image:radial-gradient(ellipse at 75% 83%,#000 4%,transparent 65%)}
+  .content-neon-studio .content-neon-hero-copy{padding:0}
+  .content-neon-studio .content-neon-hero h1{font-size:clamp(27px,8vw,44px);margin:9px 0 11px;font-weight:850;text-wrap:initial}
+  .content-neon-studio .content-neon-hero h1 em{font-size:.92em}
+  .content-neon-studio .content-neon-hero p{margin-bottom:16px;font-size:.9rem;line-height:1.55}
+  .content-neon-studio .content-neon-nav > a{flex:0 1 auto;padding:8px 12px;border-radius:12px}
+  .content-neon-studio .content-neon-hero-brand{min-height:175px}
+  .content-neon-studio .content-neon-hero-brand::before{width:min(94%,408px);aspect-ratio:2;border-radius:24px}
+  .content-neon-studio .content-neon-logo{width:min(92%,365px)}
+  .content-neon-studio .content-neon-orbit{width:min(103%,370px);right:-3%;opacity:.78}
+  .content-neon-studio .content-neon-stats{gap:9px}
+  .content-neon-studio .content-neon-stats > div{border-radius:19px;padding:11px 13px;min-height:0}
+  .content-neon-studio .content-neon-stats > div > span{display:none}
+  .content-neon-studio .content-neon-stats > div:first-child{display:flex;justify-content:space-between}
+  .content-neon-studio .content-neon-stats > div:first-child strong{font-size:1.07rem}
+  .content-neon-studio .content-neon-stats > div:not(:first-child) strong{font-size:1.9rem;margin-top:4px;line-height:1.1}
+  .content-neon-studio .content-neon-mobile-active{display:inline-block;border:1px solid #38695c;background:#0e2d32;color:#acf7d9;border-radius:99px;padding:4px 9px;font-size:.71rem}
+  .content-neon-studio #content-campaign-list{padding:12px !important;border-radius:21px}
+  .content-neon-studio #content-campaign-list h2{margin-bottom:0}
+  .content-neon-studio input[type="search"]{min-height:44px;font-size:16px}
+  @media(max-width:360px){.content-neon-studio .content-neon-rail-nav a{font-size:.67rem}.content-neon-studio .content-neon-rail{gap:7px}}
+  @media(prefers-reduced-motion:reduce){.content-neon-studio .content-neon-rail-nav::before{transition:none}}
+  @media(forced-colors:active){.content-neon-studio .content-neon-rail-nav,.content-neon-studio .content-neon-mobile-fab{background:Canvas}}
+}
