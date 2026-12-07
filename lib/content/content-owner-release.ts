@@ -13,7 +13,8 @@ export function getContentOwnerReleaseOrigin(env:Env):string|null{
     env.VERCEL_GIT_COMMIT_REF!==contentOwnerReleaseRef||
     env.CONTENT_PRIVATE_SUPABASE_AUTH!=='true'||env.CONTENT_PRIVATE_GOOGLE_AUTH!=='true'||
     env.CONTENT_PRIVATE_SUPABASE_EMAIL!==contentOwnerEmail)return null;
- return 'https://'+contentOwnerReleaseHost;
+ const host=env.CONTENT_OWNER_TEST_STANDALONE_HOST==='true'?contentOwnerReleaseProjectHost:contentOwnerReleaseHost;
+ return 'https://'+host;
 }
 export function getContentOwnerReleaseDbHost(env:Env):string|null{
  const host=env.CONTENT_OWNER_NEON_DB_HOST;
