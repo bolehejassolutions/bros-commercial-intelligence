@@ -3,7 +3,7 @@ import {createServerClient} from '@supabase/ssr';
 import {cookies,headers} from 'next/headers';
 import {createContentSupabaseRehearsalIdentity} from './content-supabase-rehearsal-identity.mjs';
 import {createContentSdkSessionVerifier} from './neon-content-sdk-session.ts';
-import {getContentNeonAuth} from './neon-content-sdk-auth-server.ts';
+import {getContentNeonAuth} from '@/lib/content/neon-content-sdk-auth-server.ts';
 
 const authOrigin='https://frdzdmpeokwubqwdzitn.supabase.co';
 export function usesContentSupabasePreview(){return process.env.CONTENT_PRIVATE_SUPABASE_AUTH==='true';}
