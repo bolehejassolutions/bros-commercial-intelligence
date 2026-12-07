@@ -18,7 +18,8 @@ const fixture=inline(`
 `);
 const s=await readFile(new URL('../../lib/content/content-private-preview-session.ts',import.meta.url),'utf8');
 const code=stripTypeScriptTypes(s.replace("import 'server-only';","")
- .replace(/from '[^']+'/g,"from '"+fixture+"'"));
+ .replace(/from '([^']+)'/g,(_,name)=>"from '"+(name==='./content-private-preview-google.mjs'
+  ?new URL('../../lib/content/content-private-preview-google.mjs',import.meta.url).href:fixture)+"'"));
 const {contentPrivatePreviewOrigin,handleContentSupabasePreviewAuth,createContentPreviewSessionVerifier}=await import(inline(code));
 const {attempts}=await import(fixture);
 const host='bros-commercial-intelligence-test-bolehejassolutions-8492.vercel.app';
