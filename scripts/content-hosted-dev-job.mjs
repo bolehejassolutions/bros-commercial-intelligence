@@ -8,6 +8,7 @@ import {
 import {createContentCampaignPlanner} from '../lib/content/neon-content-generation-orchestrator.ts';
 import {restrictedContentJobTransaction} from '../lib/content/neon-content-generation-job-restricted-db.ts';
 import {createHostedContentGeminiPilot} from '../lib/content/neon-content-hosted-gemini-pilot.mjs';
+import {createHostedPublicGeminiPlanner} from '../lib/content/neon-content-hosted-public-gemini.mjs';
 import {processReviewedContentJob} from '../lib/content/neon-content-reviewed-job.ts';
 
 // Direct compute of br-delicate-lab-biwep7he in purple-silence-41413005 (synthetic-only).
@@ -17,7 +18,8 @@ const database = 'bros_intelligence_dev';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const usage = 'npm run content:hosted-dev-job -- <tenant-uuid> <job-uuid> <reviewed-job.json>\n' +
   'npm run content:hosted-dev-job -- --check <tenant-uuid>\n' +
-  'npm run content:hosted-dev-job -- --gemini-pilot <tenant-uuid> <job-uuid>';
+  'npm run content:hosted-dev-job -- --gemini-pilot <tenant-uuid> <job-uuid>\n' +
+  'npm run content:hosted-dev-job -- --gemini-public <tenant-uuid> <job-uuid>';
 
 class InputError extends Error {}
 
@@ -57,7 +59,8 @@ async function reviewedPlanner(file, tenantId, jobId) {
 
 export async function runHostedContentJob(args, env, openPool = config => new pg.Pool(config)) {
   const check = args[0] === '--check';
-  const gemini = args[0] === '--gemini-pilot';
+  const publicOnly = args[0] === '--gemini-public';
+  const gemini = publicOnly || args[0] === '--gemini-pilot';
   const tenantId = check || gemini ? args[1] : args[0];
   const jobId = gemini ? args[2] : args[1];
   if (!uuid.test(tenantId) || (check ? args.length !== 2 : args.length !== 3 || !uuid.test(jobId)))
@@ -65,8 +68,8 @@ export async function runHostedContentJob(args, env, openPool = config => new pg
   const config = connection(env);
   let planCampaign = null;
   if (gemini) {
-    try { planCampaign = createHostedContentGeminiPilot(env,tenantId); }
-    catch { throw new InputError('Gemini pilot disabled or its restricted credential is missing.'); }
+    try { planCampaign = (publicOnly ? createHostedPublicGeminiPlanner : createHostedContentGeminiPilot)(env,tenantId); }
+    catch { throw new InputError('Gemini mode disabled or its restricted credential is missing.'); }
   } else if (!check) planCampaign = await reviewedPlanner(args[2], tenantId, jobId);
   const pool = openPool(config);
   try {

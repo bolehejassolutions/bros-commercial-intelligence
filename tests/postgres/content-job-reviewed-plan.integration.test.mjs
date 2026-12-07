@@ -303,3 +303,39 @@ test('automatic Gemini CLI saves a verified synthetic plan and never repeats a c
  assert.equal(completed.attempts,2);
  assert.deepEqual(await credits(),before);
 });
+
+test('public Gemini CLI persists only the fixed public draft through the owner-restricted worker', async t=>{
+ const {publicSellFollowupV1:{brief}}=await import('../../lib/content/neon-content-hosted-public-gemini.mjs');
+ const {contentGeminiPilotTenant:tenant}=await import('../../lib/content/neon-content-hosted-gemini-pilot.mjs');
+ const fixture=JSON.parse(await readFile(new URL('../browser/fixtures/gemini-free-synthetic.json',import.meta.url),'utf8'));
+ const [user,workspace,publicCampaign,privateCampaign]=Array.from({length:4},()=>randomUUID());
+ await admin.query("INSERT INTO bci_dev.tenant_memberships(tenant_id,principal_id,product) VALUES($1,$2,'content')",[tenant,user]);
+ await admin.query("INSERT INTO content_dev.workspaces(id,tenant_id,owner_principal_id,name,business_dna) VALUES($1,$2,$3,'Test owner only',$4::jsonb)",
+  [workspace,tenant,user,JSON.stringify({brand_name:'PRIVATE_SENTINEL'})]);
+ for(const id of [privateCampaign,publicCampaign]){
+  await admin.query("INSERT INTO content_dev.campaigns(id,tenant_id,workspace_id,owner_principal_id,product_service,description,audience,problem,objective,duration_days,platforms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+   [id,tenant,workspace,user,brief.product_service,id===publicCampaign?brief.description:'PRIVATE_SENTINEL',brief.audience,brief.problem,brief.objective,brief.duration_days,brief.platforms]);
+ }
+ const env={CONTENT_HOSTED_DEV_WORKER_ENABLED:'true',CONTENT_HOSTED_DEV_GEMINI_PUBLIC_ONLY:'true',
+  CONTENT_HOSTED_DEV_GEMINI_FREE_TIER_API_KEY:'AQ.synthetic_fixture_key_no_network',
+  CONTENT_HOSTED_DEV_PLAN_DATABASE_URL:'postgresql://content_dev_job_plan_worker_v1:fixture@ep-snowy-mud-bi38acsz.c-5.ap-southeast-1.aws.neon.tech/bros_intelligence_dev?sslmode=verify-full'};
+ const connect=()=>disposablePool('CONTENT_JOB_PLAN_DB_URL','content_dev_job_plan_worker_v1');
+ const principal={userId:user,authenticated:true};
+ let calls=0;
+ t.mock.method(globalThis,'fetch',async (_url,options)=>{
+  assert.doesNotMatch(options.body,/PRIVATE_SENTINEL/);
+  assert.match(options.body,/BROS SELL/);
+  const output=[fixture.output,fixture.qc][calls++];
+  assert.ok(output,'unexpected Gemini call');
+  return new Response(JSON.stringify({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(output)}]}}]}));
+ });
+ for(const campaignId of [privateCampaign,publicCampaign]){
+  const {id:job}=await submit(principal,{workspaceId:workspace,campaignId,idempotencyKey:randomUUID()});
+  const args=['--gemini-public',tenant,job];
+  const isPublic=campaignId===publicCampaign;
+  assert.equal((await runHostedContentJob(args,env,connect)).state,isPublic?'completed':'failed');
+  assert.equal(await countItems({tenantId:tenant,campaignId}),isPublic?fixture.output.scripts.length+fixture.output.visuals.length+1:0);
+  if(isPublic)assert.equal((await runHostedContentJob(args,env,connect)).state,'unavailable');
+  assert.equal(calls,isPublic?2:0);
+ }
+});

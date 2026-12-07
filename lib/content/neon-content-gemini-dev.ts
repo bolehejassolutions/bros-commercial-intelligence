@@ -1,4 +1,4 @@
-/** Synthetic DEV only. This adapter is not mounted in an app or worker. */
+/** Structured Gemini transport for guarded DEV planners only. */
 import {ContentGenerationRejected} from './neon-content-generation-contract.ts';
 import {campaignPlanSchema,qualityReviewSchema} from './neon-content-structured-provider.ts';
 
@@ -27,11 +27,11 @@ function parseOutput(value:unknown):unknown{
  try{return JSON.parse(text);}catch{throw new ContentGenerationRejected('Invalid Gemini JSON');}
 }
 
-/** Only call with synthetic briefs. No automatic provider fallback or retry. */
+/** Only guarded synthetic or fixed public-preset callers. No fallback or retry. */
 export function createContentGeminiDevGenerator(config:Readonly<{
- enabled:boolean;dataMode:'synthetic-only';apiKey:string;
+ enabled:boolean;dataMode:'synthetic-only'|'reviewed-public-preset';apiKey:string;
 }>,transport:typeof fetch){
- if(config?.enabled!==true||config.dataMode!=='synthetic-only'||typeof transport!=='function')
+ if(config?.enabled!==true||!['synthetic-only','reviewed-public-preset'].includes(config.dataMode)||typeof transport!=='function')
   throw new Error('Gemini synthetic DEV mode is not enabled');
  const key=config.apiKey;
  if(typeof key!=='string'||!/^(?:[A-Za-z0-9_-]{20,120}|AQ\.[A-Za-z0-9_-]{20,220})$/.test(key))throw new Error('Gemini DEV credential missing or invalid');
