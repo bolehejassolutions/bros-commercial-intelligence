@@ -73,10 +73,11 @@ export function createContentPublicRunner(){
   const planCampaign=createHostedPublicGeminiPlanner({
    CONTENT_HOSTED_DEV_WORKER_ENABLED:'true',CONTENT_HOSTED_DEV_GEMINI_PUBLIC_ONLY:'true',
    CONTENT_HOSTED_DEV_GEMINI_FREE_TIER_API_KEY:'AQ.synthetic_browser_fixture_key_only',
-  },scope.tenantId,async (_url:string,options:{body:string})=>{
-   if(options.body.includes('PRIVATE_BROWSER_SENTINEL')||!options.body.includes('BROS SELL'))
+  },scope.tenantId,async (_url,options)=>{
+   const body=String(options?.body??'');
+   if(body.includes('PRIVATE_BROWSER_SENTINEL')||!body.includes('BROS SELL'))
     throw new Error('Unsafe browser fixture request');
-   const plan=options.body.includes('quality-control editor')?sample.qc:sample.output;
+   const plan=body.includes('quality-control editor')?sample.qc:sample.output;
    return new Response(JSON.stringify({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(plan)}]}}]}));
   });
   try{await processReviewedContentJob({pool,tenantId:scope.tenantId,jobId,planCampaign});}
