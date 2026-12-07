@@ -1,5 +1,6 @@
 import 'server-only';
 import {createServerClient} from '@supabase/ssr';
+import {callbackPath,handleContentPreviewGoogle} from './content-private-preview-google.mjs';
 import {cookies,headers} from 'next/headers';
 import {createContentSupabaseRehearsalIdentity} from './content-supabase-rehearsal-identity.mjs';
 import {createContentSdkSessionVerifier} from './neon-content-sdk-session.ts';
@@ -68,6 +69,11 @@ function response(status:number,payload:{ok?:boolean;error?:string}){
 export async function handleContentSupabasePreviewAuth(request:Request,parts:readonly string[]){
  if(!requestAllowed(request))return response(404,{error:'not_found'});
  const path=parts.join('/');
+ if(path==='google/start'||path==='google/callback')return handleContentPreviewGoogle(request,{
+  origin:contentPrivatePreviewOrigin(),enabled:process.env.CONTENT_PRIVATE_GOOGLE_AUTH==='true',getClient:authClient,
+  loginHint:process.env.CONTENT_PRIVATE_SUPABASE_EMAIL,
+  verifyIdentity:(client:Awaited<ReturnType<typeof authClient>>,incoming:Request)=>reader(client)(new Request(new URL(callbackPath,incoming.url))),
+ });
  if(request.method==='GET'&&path==='get-session'){
   const valid=await createContentPreviewSessionVerifier()(request);
   return response(valid?200:401,{ok:!!valid});
