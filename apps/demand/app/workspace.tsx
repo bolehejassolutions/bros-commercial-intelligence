@@ -6,6 +6,7 @@ import { BetterAuthVanillaAdapter, type BetterAuthVanillaAdapterInstance } from 
 import { requestNeonPreviewSession, requestNeonPreviewToken } from "@/lib/bci/neon-preview-client-token";
 import { isAcqView, type AcqView } from "@/lib/demand/acq-v3-report";
 import SiteTraffic from "./site-traffic";
+import AcqMeasurementPlan from "./acq-measurement-plan";
 import AcqMonitor from "@/app/internal/demand-meta-test/acq-monitor";
 
 const authBase = "https://ep-fancy-queen-b30g0cjn.neonauth.c-4.ap-southeast-1.aws.neon.tech/bros_intelligence_dev/auth";
@@ -111,8 +112,11 @@ export default function Workspace({ enabled, ga4Enabled }: { enabled:boolean; ga
         </nav>
         {message && <p role="status">{message}</p>}
         <AcqMonitor key={view} getToken={token} dashboard standalone view={view}
-          renderSiteTraffic={report => <SiteTraffic enabled={ga4Enabled} view={report.view}
-            since={report.since} until={report.until} getToken={token} />} />
+          renderSiteTraffic={report => <>
+            <AcqMeasurementPlan report={report} />
+            <SiteTraffic enabled={ga4Enabled} view={report.view}
+              since={report.since} until={report.until} getToken={token} />
+          </>} />
         <p className="luminous-note">Read-only Meta reporting. No campaign actions or payment changes are available here.</p>
       </> : <section className="luminous-section demand-dashboard-access" aria-labelledby="operator-heading">
         <h2 id="operator-heading">Operator sign-in</h2>
