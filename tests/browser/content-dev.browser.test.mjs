@@ -20,7 +20,7 @@ const foreign = '11111111-1111-4111-8111-111111111111';
 const foreignCampaignId = '88888888-8888-4888-8888-888888888888';
 const tenant = '33333333-3333-4333-8333-333333333333';
 const workspaceId = randomUUID();
-const workspaceName = 'Kedai Rimba - ujian pelayar ' + workspaceId.slice(0, 8);
+const workspaceName = 'Kedai Rimba — ujian pelayar ' + workspaceId.slice(0, 8);
 const businessDna = {
   brand_name: 'Kedai Rimba',
   audience: {segment: 'Pemilik bengkel kecil'},
@@ -359,7 +359,7 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     await presetSelect.selectOption('NATURAL_MY_UGC');
     await campaign.getByLabel('Nisbah gambar', {exact: true}).selectOption('4:5');
     const creativeDraft = campaign.getByLabel('Arahan visual untuk disalin', {exact: true});
-    assert.match(await creativeDraft.inputValue(), /Foto candid gaya Malaysia � 4:5/);
+    assert.match(await creativeDraft.inputValue(), /Foto candid gaya Malaysia · 4:5/);
     assert.match(await creativeDraft.inputValue(), /Kempen susulan Kedai Rimba/);
     assert.doesNotMatch(await creativeDraft.inputValue(), /BROS SELL|Jangan suruh pelanggan terjemah/);
     await presetSelect.selectOption('REAL_PRODUCT_SHOWCASE');
@@ -481,7 +481,7 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     await sendJob.click();
     await savedDraft.getByText('Permintaan belum dapat disahkan. Cuba semula.').waitFor();
     await sendJob.click();
-    await savedDraft.getByText(/Dalam giliran � Percubaan 0/).waitFor();
+    await savedDraft.getByText(/Dalam giliran · Percubaan 0/).waitFor();
     assert.equal(await sendJob.isDisabled(), true);
     const jobRows = await admin.query(
       'SELECT id,status FROM content_dev.generation_jobs WHERE campaign_id=$1 AND requested_by=$2',
@@ -529,13 +529,13 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     assert.deepEqual(reviewed.rows, [{strategy: persisted.strategy, angles: persisted.angles,
       captions: persisted.captions, publish_plan: persisted.publish_plan, scenes: plan.scenes.length}]);
     await savedDraft.getByRole('button', {name: 'Muat semula sejarah'}).click();
-    await savedDraft.getByText(/Selesai � Percubaan 1/).waitFor();
+    await savedDraft.getByText(/Selesai · Percubaan 1/).waitFor();
 
     await savedDraft.getByRole('button', {name: 'Muatkan hasil kempen'}).click();
     await savedDraft.getByText('Lihat kandungan kempen', {exact: true}).click();
     await savedDraft.getByText(plan.scripts[0].title, {exact: true}).waitFor();
     await savedDraft.getByText('Sejarah penjanaan', {exact: true}).click();
-    await savedDraft.getByText(/Selesai � Percubaan 1/).waitFor();
+    await savedDraft.getByText(/Selesai · Percubaan 1/).waitFor();
     assert.equal(await sendJob.count(), 0, 'a campaign with saved content must not offer a new generation');
 
     // Exercise the actual mounted draft POST path with an expired session. The
@@ -600,7 +600,7 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     await page.getByRole('heading', {name: existingCampaign, exact: true}).waitFor();
     await page.getByRole('heading', {name: newDraft, exact: true}).waitFor();
     await savedDraft.getByText('Sejarah penjanaan', {exact: true}).click();
-    await savedDraft.getByText(/Selesai � Percubaan 1/).waitFor();
+    await savedDraft.getByText(/Selesai · Percubaan 1/).waitFor();
     await savedDraft.getByText('Lihat kandungan kempen', {exact: true}).click();
     for (const [heading, content] of sections) {
       await savedDraft.getByRole('heading', {name: heading, exact: true}).waitFor();
