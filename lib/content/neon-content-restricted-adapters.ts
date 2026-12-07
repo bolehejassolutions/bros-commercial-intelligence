@@ -17,7 +17,7 @@ import {parseContentHostedDbConfig} from './neon-content-hosted-db-config.ts';
 export function createRestrictedContentAdapters(role:'content_dev_reader_v2'|'content_dev_draft_writer_v2'){
  if(role!=='content_dev_reader_v2'&&role!=='content_dev_draft_writer_v2')throw new Error('Invalid CONTENT role');
  const raw=role==='content_dev_reader_v2'?process.env.CONTENT_NEON_READER_DATABASE_URL:process.env.CONTENT_NEON_WRITER_DATABASE_URL;
- const config=parseContentHostedDbConfig(raw,role);
+ const config=parseContentHostedDbConfig(raw,role,process.env);
  const pool=new Pool({...config,max:2,idleTimeoutMillis:10000,
   connectionTimeoutMillis:5000,allowExitOnIdle:true});
  const transaction=createContentTransaction(pool);

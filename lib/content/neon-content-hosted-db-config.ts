@@ -1,3 +1,4 @@
+import {getContentOwnerReleaseDbHost,getContentOwnerReleaseOrigin} from './content-owner-release.ts';
 /** Connection policy for this synthetic hosted CONTENT candidate, not a general
  * Neon validator and not used by the disposable PostgreSQL test adapters.
  */
@@ -9,21 +10,24 @@ const ROLES = [
 ] as const;
 export type ContentHostedDbRole = typeof ROLES[number];
 
-export function parseContentHostedDbConfig(raw: string | undefined, role: ContentHostedDbRole) {
+export function parseContentHostedDbConfig(raw: string | undefined, role: ContentHostedDbRole, env?:Readonly<Record<string,string|undefined>>) {
  try {
   if (!raw || !ROLES.includes(role)) throw new Error();
+  const release=env&&getContentOwnerReleaseOrigin(env);
+  const host=env?.VERCEL_ENV==='production'?(release?getContentOwnerReleaseDbHost(env):null):CONTENT_HOSTED_DEV_DB_HOST;
+  if(!host)throw new Error();
   const url = new URL(raw);
   if (!['postgres:', 'postgresql:'].includes(url.protocol) ||
-      url.hostname !== CONTENT_HOSTED_DEV_DB_HOST || (url.port && url.port !== '5432') ||
+      url.hostname !== host || (url.port && url.port !== '5432') ||
       url.pathname !== '/' + DATABASE || url.username !== role || !url.password ||
       !['?sslmode=require', '?sslmode=verify-full'].includes(url.search) || url.hash)
    throw new Error();
   // Do not pass the original URI or query parameters to pg. Always require
   // certificate and hostname verification independently of URI sslmode.
   return {
-   host: CONTENT_HOSTED_DEV_DB_HOST, port: 5432, database: DATABASE, user: role,
+   host, port: 5432, database: DATABASE, user: role,
    password: decodeURIComponent(url.password),
-   ssl: {rejectUnauthorized: true as const, servername: CONTENT_HOSTED_DEV_DB_HOST},
+   ssl: {rejectUnauthorized: true as const, servername: host},
   };
  } catch {
   throw new Error('Invalid isolated CONTENT database configuration');

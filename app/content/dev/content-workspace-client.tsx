@@ -157,8 +157,8 @@ function ItemBody({item}:{item:ContentItem}){
   Jumlah babak dalam rekod: {typeof obj.count==='number'?obj.count:'—'}</p>;
  return <pre style={{whiteSpace:'pre-wrap',fontSize:12,overflowWrap:'anywhere'}}>{readableBody(body)}</pre>;
 }
-export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionEnabled,publicAutoEnabled=false}:{
- jobHistoryEnabled:boolean;jobSubmissionEnabled:boolean;publicAutoEnabled?:boolean;
+export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionEnabled,publicAutoEnabled=false,ownerRelease=false}:{
+ jobHistoryEnabled:boolean;jobSubmissionEnabled:boolean;publicAutoEnabled?:boolean;ownerRelease?:boolean;
 }){
  const[workspaces,setWorkspaces]=useState<Workspace[]>([]);
  const[selected,setSelected]=useState('');
@@ -361,8 +361,8 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
    <header className="content-neon-hero">
     <Image src="/bros-content-official.webp" alt="Logo rasmi BROS CONTENT" width={540} height={270} className="content-neon-logo" priority unoptimized/>
     <div>
-     <span className="content-neon-badge">PREVIEW NEON · RUANG UJIAN</span>
-     <h1 style={{fontSize:'clamp(28px,5vw,43px)',margin:'8px 0'}}>BROS CONTENT DEV</h1>
+     <span className="content-neon-badge">{ownerRelease?'NEON · AKSES PEMILIK':'PREVIEW NEON · RUANG UJIAN'}</span>
+     <h1 style={{fontSize:'clamp(28px,5vw,43px)',margin:'8px 0'}}>{ownerRelease?'BROS CONTENT':'BROS CONTENT DEV'}</h1>
      <p style={{color:'#bfd0df',margin:'0 0 14px'}}>Rancang, simpan dan buka semula kandungan kempen anda.</p>
      {indexReady&&<a className="content-neon-action" href="#content-new-campaign-draft">Cipta draf kempen</a>}
     </div>

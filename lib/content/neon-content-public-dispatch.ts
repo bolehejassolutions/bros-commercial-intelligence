@@ -1,9 +1,12 @@
+import {getContentOwnerReleaseDbHost} from './content-owner-release.ts';
 export const contentOnlyTenant='251dd373-0dc3-4d59-8c9b-ab8b3df6004e';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type Scope={tenantId:string;principalId:string};
 type Receipt={id:string;status:string;attempts:number};
 export function getContentGeminiPublicScope(env:Readonly<Record<string,string|undefined>>):Scope|null{
- if(env.VERCEL_ENV!=='preview'||env.VERCEL_GIT_COMMIT_REF!=='test/content-gemini-preview-20261207'||
+ const allowedTarget=(env.VERCEL_ENV==='preview'&&env.VERCEL_GIT_COMMIT_REF==='test/content-gemini-preview-20261207')||
+   getContentOwnerReleaseDbHost(env)!==null;
+ if(!allowedTarget||
    env.CONTENT_DEV_API_ENABLED!=='true'||env.CONTENT_DEV_JOB_HISTORY_ENABLED!=='true'||
    env.CONTENT_DEV_JOB_SUBMISSION_ENABLED!=='true'||env.CONTENT_DEV_PUBLIC_AUTO_ENABLED!=='true'||
    env.CONTENT_HOSTED_DEV_WORKER_ENABLED!=='true'||env.CONTENT_HOSTED_DEV_GEMINI_PUBLIC_ONLY!=='true'||

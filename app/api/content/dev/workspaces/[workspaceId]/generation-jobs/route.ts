@@ -1,6 +1,6 @@
 import {createContentPreviewSessionVerifier} from '@/lib/content/content-private-preview-session.ts';
 /** Preview-only campaign job submission and history, independently gated by role and feature. */
-import {isContentDevPreviewEnabled} from '@/lib/content/neon-content-auth-gate.ts';
+import {isContentRuntimeEnabled} from '@/lib/content/neon-content-auth-gate.ts';
 import {createRestrictedContentAdapters} from '@/lib/content/neon-content-restricted-adapters.ts';
 import {createContentJobHistoryGet} from '@/lib/content/neon-content-generation-job-history-http.ts';
 import {createContentJobPost} from '@/lib/content/neon-content-generation-job-submission-http.ts';
@@ -12,7 +12,7 @@ export const maxDuration=180;
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export async function GET(request:Request,context:{params:Promise<{workspaceId:string}>}){
- if(!isContentDevPreviewEnabled(process.env.VERCEL_ENV,process.env.CONTENT_DEV_API_ENABLED)||
+ if(!isContentRuntimeEnabled(process.env)||
    process.env.CONTENT_DEV_JOB_HISTORY_ENABLED!=='true')
   return new Response(JSON.stringify({error:'not_found'}),{status:404,headers:{'cache-control':'no-store'}});
  let adapter:ReturnType<typeof createRestrictedContentAdapters>|undefined;
@@ -27,7 +27,7 @@ export async function GET(request:Request,context:{params:Promise<{workspaceId:s
 }
 
 export async function POST(request:Request, context:{params:Promise<{workspaceId:string}>}) {
- if (!isContentDevPreviewEnabled(process.env.VERCEL_ENV,process.env.CONTENT_DEV_API_ENABLED) ||
+ if (!isContentRuntimeEnabled(process.env) ||
       process.env.CONTENT_DEV_JOB_SUBMISSION_ENABLED !== 'true')
   return new Response(JSON.stringify({error:'not_found'}), {status:404, headers:{'cache-control':'no-store'}});
  try {

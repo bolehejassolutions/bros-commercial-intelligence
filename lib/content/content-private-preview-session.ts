@@ -1,4 +1,5 @@
 import 'server-only';
+import {getContentOwnerReleaseOrigin} from './content-owner-release.ts';
 import {createServerClient} from '@supabase/ssr';
 import {callbackPath,handleContentPreviewGoogle} from './content-private-preview-google.mjs';
 import {cookies,headers} from 'next/headers';
@@ -9,6 +10,8 @@ import {getContentNeonAuth} from '@/lib/content/neon-content-sdk-auth-server.ts'
 const authOrigin='https://frdzdmpeokwubqwdzitn.supabase.co';
 export function usesContentSupabasePreview(){return process.env.CONTENT_PRIVATE_SUPABASE_AUTH==='true';}
 export function contentPrivatePreviewOrigin(env=process.env):string|null{
+ const release=getContentOwnerReleaseOrigin(env);
+ if(release&&env.CONTENT_DEV_API_ENABLED==='true')return release;
  const host=env.CONTENT_PRIVATE_PREVIEW_HOST;
  if(env.VERCEL_ENV!=='preview'||env.CONTENT_DEV_API_ENABLED!=='true'||
     env.CONTENT_PRIVATE_SUPABASE_AUTH!=='true'||
@@ -41,6 +44,7 @@ async function authClient(){
 function reader(client?:Awaited<ReturnType<typeof authClient>>){
  return createContentSupabaseRehearsalIdentity({
   enabled:true,target:process.env.VERCEL_ENV,authOrigin,
+  ownerRelease:getContentOwnerReleaseOrigin(process.env)!==null,
   allowedAuthId:process.env.CONTENT_PRIVATE_SUPABASE_AUTH_ID,
   allowedEmail:process.env.CONTENT_PRIVATE_SUPABASE_EMAIL,
  },async()=> (client??await authClient()).auth);
@@ -71,6 +75,7 @@ function response(status:number,payload:{ok?:boolean;error?:string}){
 export async function handleContentSupabasePreviewAuth(request:Request,parts:readonly string[]){
  if(!requestAllowed(request))return response(404,{error:'not_found'});
  const path=parts.join('/');
+ if(getContentOwnerReleaseOrigin(process.env)&&path==='sign-in/email')return response(404,{error:'not_found'});
  if(path==='google/start'||path==='google/callback')return handleContentPreviewGoogle(request,{
   origin:contentPrivatePreviewOrigin(),enabled:process.env.CONTENT_PRIVATE_GOOGLE_AUTH==='true',getClient:authClient,
   loginHint:process.env.CONTENT_PRIVATE_SUPABASE_EMAIL,
