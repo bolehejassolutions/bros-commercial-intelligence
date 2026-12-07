@@ -1,6 +1,5 @@
+import {createContentPreviewSessionVerifier} from '@/lib/content/content-private-preview-session.ts';
 /** Authenticated workspace list for BROS CONTENT DEV. No tenant-wide access. */
-import {createContentSdkSessionVerifier} from '@/lib/content/neon-content-sdk-session.ts';
-import {getContentNeonAuth} from '@/lib/content/neon-content-sdk-auth-server.ts';
 import {isContentDevPreviewEnabled} from '@/lib/content/neon-content-auth-gate.ts';
 import {createRestrictedContentAdapters} from '@/lib/content/neon-content-restricted-adapters.ts';
 import {createContentWorkspaceIndexGet} from '@/lib/content/neon-content-workspace-index-http.ts';
@@ -11,7 +10,7 @@ export async function GET(request:Request){
   return new Response(JSON.stringify({error:'not_found'}),{status:404,headers:{'cache-control':'no-store'}});
  let adapter:ReturnType<typeof createRestrictedContentAdapters>|undefined;
  try{
-  const verify=createContentSdkSessionVerifier(getContentNeonAuth());
+  const verify=createContentPreviewSessionVerifier();
   adapter=createRestrictedContentAdapters('content_dev_reader_v2');
   if(!adapter.listWorkspaces)throw new Error('Reader unavailable');
   return await createContentWorkspaceIndexGet(verify,adapter.listWorkspaces)(request);

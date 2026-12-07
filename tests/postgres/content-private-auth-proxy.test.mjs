@@ -19,7 +19,11 @@ export function getContentNeonAuth(){
 const {reset,recorded} = await import(fixture);
 const route = await import(inline(source
  .replace('@/lib/content/neon-content-sdk-auth-server.ts',fixture)
- .replace('@/lib/content/neon-content-auth-gate.ts',inline(gate))));
+ .replace('@/lib/content/neon-content-auth-gate.ts',inline(gate))
+ .replace('@/lib/content/content-private-preview-session.ts',inline(`
+  export const usesContentSupabasePreview=()=>process.env.CONTENT_PRIVATE_SUPABASE_AUTH==='true';
+  export const handleContentSupabasePreviewAuth=()=>new Response(null,{status:418});
+ `))));
 const call = (method, path) => route[method](
  new Request('https://content.invalid/api/auth/'+path.join('/'),{method}),
  {params:Promise.resolve({path})}
@@ -63,4 +67,16 @@ test('preview does not forward signup or unrelated provider operations',async()=
   assert.equal((await call('GET',['sign-in','email'])).status,404);
   assert.deepEqual(recorded(),[]);
  });
+});
+
+test('alternate Preview mode uses isolated handler and never falls back to Neon provider',async()=>{
+ const prior=process.env.CONTENT_PRIVATE_SUPABASE_AUTH;
+ process.env.CONTENT_PRIVATE_SUPABASE_AUTH='true';
+ try{await withEnv('preview','true',async()=>{
+  assert.equal((await call('POST',['sign-in','email'])).status,418);
+  assert.deepEqual(recorded(),[]);
+ });}finally{
+  if(prior===undefined)delete process.env.CONTENT_PRIVATE_SUPABASE_AUTH;
+  else process.env.CONTENT_PRIVATE_SUPABASE_AUTH=prior;
+ }
 });
