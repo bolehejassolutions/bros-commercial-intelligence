@@ -4,12 +4,18 @@ import {readFile} from 'node:fs/promises';
 import {stripTypeScriptTypes} from 'node:module';
 const inline=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 const fixture=inline(`
- let calls=[];
+ let calls=[]; let cookieWrites=[];
+ export const writtenCookies=()=>cookieWrites;
  export const headers=async()=>new Headers();
- export const cookies=async()=>({getAll:()=>[],set:()=>{}});
+ export const cookies=async()=>({getAll:()=>[],set:(name,value,options)=>{cookieWrites.push({name,value,options});}});
  export const createServerClient=(origin,key,options)=>({auth:{
   signInWithPassword:async data=>{calls.push([origin,data.email,options.cookieOptions]);return {error:null}},
   signOut:async()=>({error:null}),
+  signInWithOAuth:async()=>{options.cookies.setAll([
+   {name:options.cookieOptions.name+'-flow-0123456789abcdef0123456789abcdef-code-verifier',value:'synthetic',options:{maxAge:10000}},
+   {name:options.cookieOptions.name+'-flows-code-verifier',value:'synthetic',options:{maxAge:10000}},
+   {name:options.cookieOptions.name+'-code-verifier',value:'synthetic',options:{maxAge:10000}},
+  ]);return {data:{url:origin+'/auth/v1/authorize'},error:null};},
  }});
  export const createContentSupabaseRehearsalIdentity=()=>async()=>({id:'verified'});
  export const createContentSdkSessionVerifier=()=>()=>null;
@@ -21,7 +27,7 @@ const code=stripTypeScriptTypes(s.replace("import 'server-only';","")
  .replace(/from '([^']+)'/g,(_,name)=>"from '"+(name==='./content-private-preview-google.mjs'
   ?new URL('../../lib/content/content-private-preview-google.mjs',import.meta.url).href:fixture)+"'"));
 const {contentPrivatePreviewOrigin,handleContentSupabasePreviewAuth,createContentPreviewSessionVerifier}=await import(inline(code));
-const {attempts}=await import(fixture);
+const {attempts,writtenCookies}=await import(fixture);
 const host='bros-commercial-intelligence-test-bolehejassolutions-8492.vercel.app';
 const origin='https://'+host;
 const env={VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'test/content-gemini-preview-20261207',
@@ -51,4 +57,18 @@ test('auth mount denies signup, wrong origin, alias, and other account; valid fi
  assert.deepEqual(opts,{name:'__Host-bros-content-preview',path:'/',secure:true,httpOnly:true,sameSite:'lax'});
  assert.deepEqual(await createContentPreviewSessionVerifier()(new Request(origin+'/api/content/dev/workspaces')),
   {userId:env.CONTENT_PRIVATE_NEON_PRINCIPAL_ID,authenticated:true});
+});
+
+test('Supabase per-flow verifier, index, and legacy verifier remain host-only and short-lived',async()=>{
+ Object.assign(process.env,env,{CONTENT_PRIVATE_GOOGLE_AUTH:'true'});
+ assert.equal((await call('google/start')).status,303);
+ assert.equal(writtenCookies().length,3);
+ for(const {options} of writtenCookies()){
+  assert.equal(options.maxAge,600);
+  assert.equal(options.domain,undefined);
+  assert.equal(options.path,'/');
+  assert.equal(options.secure,true);
+  assert.equal(options.httpOnly,true);
+ }
+ delete process.env.CONTENT_PRIVATE_GOOGLE_AUTH;
 });
