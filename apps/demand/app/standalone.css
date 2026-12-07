@@ -207,3 +207,21 @@
 @media(forced-colors:active) {
   .demand-standalone.demand-dashboard .demand-aurora-copy h1 {color:CanvasText;-webkit-text-fill-color:CanvasText}
 }
+
+
+/* Operator-only case desk. The report API stays read-only. */
+.demand-standalone .demand-case {margin-block:1.4rem; min-width:0}
+.demand-standalone .demand-case .acq-secondary {margin-block:.45rem}
+.demand-standalone .demand-case .acq-secondary summary {font-weight:700;overflow-wrap:anywhere}
+.demand-standalone .demand-case .acq-secondary[open] summary {margin-block-end:.5rem}
+.demand-standalone .demand-case-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:.7rem}
+.demand-standalone .demand-case label {display:grid;gap:.25rem;color:var(--bros-muted);font-size:.86rem;min-width:0;margin-block:.2rem}
+.demand-standalone .demand-case :is(textarea,select,input[type="file"]) {
+  box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;
+  padding:.6rem .7rem;border:1px solid var(--demand-control-border);border-radius:.6rem;
+  font:inherit;color:var(--bros-text);background:var(--bros-midnight);
+}
+.demand-standalone .demand-case textarea {resize:vertical;font-size:1rem;line-height:1.5}
+.demand-standalone .demand-case :is(textarea,select,input):focus-visible {outline:2px solid var(--demand-link);outline-offset:3px}
+.demand-standalone .demand-case-actions {display:flex;align-items:end;gap:.75rem;flex-wrap:wrap}
+.demand-standalone .demand-case-actions>label {flex:1 1 13rem}
