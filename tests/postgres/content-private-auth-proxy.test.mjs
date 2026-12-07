@@ -19,7 +19,7 @@ export function getContentNeonAuth(){
 const {reset,recorded} = await import(fixture);
 const route = await import(inline(source
  .replace('@/lib/content/neon-content-sdk-auth-server.ts',fixture)
- .replace('@/lib/content/neon-content-auth-gate.ts',inline(gate))
+ .replace('@/lib/content/neon-content-auth-gate.ts',inline(gate.replace('./content-owner-release.ts',new URL('../../lib/content/content-owner-release.ts',import.meta.url).href)))
  .replace('@/lib/content/content-private-preview-session.ts',inline(`
   export const usesContentSupabasePreview=()=>process.env.CONTENT_PRIVATE_SUPABASE_AUTH==='true';
   export const handleContentSupabasePreviewAuth=()=>new Response(null,{status:418});

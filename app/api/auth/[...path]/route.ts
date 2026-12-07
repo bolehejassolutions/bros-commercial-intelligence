@@ -4,7 +4,7 @@ import {usesContentSupabasePreview,handleContentSupabasePreviewAuth} from '@/lib
  * No /auth (legacy Supabase callback) or production domain is modified.
  */
 import {getContentNeonAuth} from '@/lib/content/neon-content-sdk-auth-server.ts';
-import {isContentDevPreviewEnabled} from '@/lib/content/neon-content-auth-gate.ts';
+import {isContentRuntimeEnabled} from '@/lib/content/neon-content-auth-gate.ts';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 const reply=(status:number,error:string)=>new Response(JSON.stringify({error}),{
@@ -18,7 +18,7 @@ function permitsAuthOperation(method:'GET'|'POST',parts:readonly string[]):boole
   (parts.length===2&&parts[0]==='sign-in'&&parts[1]==='email');
 }
 export async function GET(request:Request,context:{params:Promise<{path:string[]}>}){
- if(!isContentDevPreviewEnabled(process.env.VERCEL_ENV,process.env.CONTENT_DEV_API_ENABLED))return reply(404,'not_found');
+ if(!isContentRuntimeEnabled(process.env))return reply(404,'not_found');
  try{
   const params=await context.params;
   if(usesContentSupabasePreview())return await handleContentSupabasePreviewAuth(request,params.path);
@@ -28,7 +28,7 @@ export async function GET(request:Request,context:{params:Promise<{path:string[]
  catch{return reply(503,'auth_unavailable');}
 }
 export async function POST(request:Request,context:{params:Promise<{path:string[]}>}){
- if(!isContentDevPreviewEnabled(process.env.VERCEL_ENV,process.env.CONTENT_DEV_API_ENABLED))return reply(404,'not_found');
+ if(!isContentRuntimeEnabled(process.env))return reply(404,'not_found');
  try{
   const params=await context.params;
   if(usesContentSupabasePreview())return await handleContentSupabasePreviewAuth(request,params.path);

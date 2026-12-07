@@ -21,7 +21,7 @@ const usage = 'npm run content:hosted-dev-job -- <tenant-uuid> <job-uuid> <revie
 class InputError extends Error {}
 
 function connection(env) {
-  try { return parseContentHostedPlanConnection(env); }
+  try { if(env.VERCEL_ENV==='production')throw new Error(); return parseContentHostedPlanConnection(env); }
   catch { throw new InputError('Expected an enabled hosted DEV worker and its direct, restricted TLS login.'); }
 }
 

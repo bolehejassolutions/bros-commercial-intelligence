@@ -100,6 +100,8 @@ async function prepareFixtureApp(root) {
     cp(join(repo, 'public/bros-content-official.webp'), join(root, 'public/bros-content-official.webp')),
     cp(join(repo, 'app/layout.tsx'), join(root, 'app/layout.tsx')),
     cp(join(repo, 'app/globals.css'), join(root, 'app/globals.css')),
+    cp(join(repo, 'app/content/dev/layout.tsx'), join(pageDirectory, 'layout.tsx')),
+    cp(join(repo, 'app/content/dev/content-neon.css'), join(pageDirectory, 'content-neon.css')),
     writeFile(join(pageDirectory, 'page.tsx'),
       "export const dynamic = 'force-dynamic';\nexport {default} from '@/app/content/dev/page';\n"),
     cp(join(repo, 'app/api/content/dev'), join(root, 'app/api/content/dev'), {recursive: true}),
@@ -309,7 +311,7 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     await page.getByRole('button', {name: workspaceName, exact: true}).click();
     await page.getByRole('button', {name: 'Cuba semula', exact: true}).click();
     await page.getByRole('heading', {name: 'Profil perniagaan (Business DNA)'}).waitFor();
-    await page.getByText(businessDna.audience.segment, {exact: false}).first().waitFor();
+    await page.locator('#content-business-profile').getByText(businessDna.audience.segment).waitFor();
     const campaign = page.getByRole('article').filter({has: page.getByRole('heading', {name: existingCampaign, exact: true})});
     await campaign.getByText('Lihat kandungan kempen', {exact: true}).click();
     const sections = [
@@ -711,7 +713,7 @@ test('browser verifies authenticated campaign content, draft persistence and ten
 
     // Release visual baseline: actual official asset, no horizontal overflow,
     // and usable touch targets on the same saved campaign and draft form.
-    for(const width of [390, 1366]){
+    for(const width of [360, 390, 768, 1366]){
       await page.setViewportSize({width,height:844});
       const logo=page.getByRole('img',{name:'Logo rasmi BROS CONTENT'});
       await logo.waitFor();
@@ -722,6 +724,17 @@ test('browser verifies authenticated campaign content, draft persistence and ten
       assert.deepEqual(image,[540,270]);
       assert.equal(await logo.getAttribute('src'),'/bros-content-official.webp');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+      const list = await page.locator('#content-campaign-list').boundingBox();
+      const form = await page.locator('#content-new-campaign-draft').boundingBox();
+      assert.ok(list && form, 'campaign list and draft are visible');
+      assert.ok(Math.abs(list.x-form.x)<1 && form.y>=list.y+list.height, 'form sits below dashboard');
+      const quick=await page.getByRole('heading',{name:'Tindakan pantas'}).locator('..').boundingBox();
+      assert.ok(quick, 'quick actions are visible');
+      if(width < 900)assert.ok(Math.abs(list.x-quick.x)<1 && quick.y>=list.y+list.height,'quick actions stack on narrow screens');
+      else assert.ok(quick.x>=list.x+list.width && Math.abs(quick.y-list.y)<1,'quick actions sit beside campaigns on desktop');
+      assert.equal(await page.getByRole('navigation',{name:'Navigasi studio'}).getByRole('link',{name:'Business DNA'}).count(),1);
+      await page.getByRole('link',{name:'Lihat kempen',exact:true}).click();
+      assert.equal(new URL(page.url()).hash, '#content-campaign-list');
       for(const control of [
         page.getByRole('link',{name:'Cipta draf kempen',exact:true}),
         page.getByRole('button',{name:'Simpan draf kempen',exact:true}),

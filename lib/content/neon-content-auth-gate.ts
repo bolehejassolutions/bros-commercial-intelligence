@@ -1,3 +1,4 @@
+import {getContentOwnerReleaseOrigin} from './content-owner-release.ts';
 /** BROS CONTENT's isolated Preview-only Neon Auth boundary.
  * BCI Supabase pages and production routes are never selected here.
  */
@@ -12,4 +13,9 @@ export function isContentDevScreenPath(pathname:string):boolean {
 }
 export function requiresContentNeonMiddleware(pathname:string):boolean {
  return isContentDevAuthApiPath(pathname)||isContentDevScreenPath(pathname);
+}
+
+export function isContentRuntimeEnabled(env:Readonly<Record<string,string|undefined>>):boolean{
+ return isContentDevPreviewEnabled(env.VERCEL_ENV,env.CONTENT_DEV_API_ENABLED)||
+  (env.CONTENT_DEV_API_ENABLED==='true'&&getContentOwnerReleaseOrigin(env)!==null);
 }

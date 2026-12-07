@@ -5,7 +5,18 @@ import {requiresContentNeonMiddleware,isContentDevPreviewEnabled} from "@/lib/co
 import {getContentNeonAuth} from "@/lib/content/neon-content-sdk-auth-server";
 import {contentPrivatePreviewOrigin,usesContentSupabasePreview} from "@/lib/content/content-private-preview-session";
 
+import {classifyContentOwnerReleasePath,contentOwnerReleasePath,getContentOwnerReleaseOrigin} from "@/lib/content/content-owner-release";
+
 export async function proxy(request: NextRequest) {
+  const ownerOrigin=getContentOwnerReleaseOrigin(process.env);
+  if(ownerOrigin){
+    if(request.nextUrl.origin!==ownerOrigin||process.env.CONTENT_DEV_API_ENABLED!=='true')
+      return new NextResponse(null,{status:404,headers:{'cache-control':'no-store'}});
+    const route=classifyContentOwnerReleasePath(request.nextUrl.pathname);
+    if(route==='home')return NextResponse.redirect(new URL(contentOwnerReleasePath,ownerOrigin),307);
+    if(route==='content')return NextResponse.next({request});
+    return new NextResponse(null,{status:404,headers:{'cache-control':'no-store'}});
+  }
   // Dedicated CONTENT Neon Auth is isolated to Preview and its exact own paths.
   // SDK middleware exchanges OAuth verifiers and manages same-origin cookies.
   // Never let the legacy BCI Supabase proxy consume CONTENT auth callbacks.

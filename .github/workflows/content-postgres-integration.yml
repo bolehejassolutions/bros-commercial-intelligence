@@ -64,7 +64,7 @@ jobs:
         with:
           node-version: '24'
       - name: Verify isolated hosted CONTENT configuration without a database
-        run: node --test tests/postgres/content-hosted-db-config.test.mjs tests/postgres/content-private-auth-proxy.test.mjs tests/postgres/content-gemini-dev-provider.test.mjs tests/postgres/content-hosted-gemini-pilot.test.mjs tests/postgres/content-hosted-public-gemini.test.mjs tests/postgres/content-public-dispatch.test.mjs tests/postgres/content-supabase-rehearsal-identity.test.mjs tests/postgres/content-private-preview-session.test.mjs
+        run: node --test tests/postgres/content-hosted-db-config.test.mjs tests/postgres/content-private-auth-proxy.test.mjs tests/postgres/content-gemini-dev-provider.test.mjs tests/postgres/content-hosted-gemini-pilot.test.mjs tests/postgres/content-hosted-public-gemini.test.mjs tests/postgres/content-public-dispatch.test.mjs tests/postgres/content-owner-release.test.mjs tests/postgres/content-supabase-rehearsal-identity.test.mjs tests/postgres/content-private-preview-session.test.mjs
       - name: Install project and isolated browser test dependencies
         run: npm install --ignore-scripts --no-package-lock --no-save playwright@1.62.1
       - name: Install Chromium for local CONTENT acceptance

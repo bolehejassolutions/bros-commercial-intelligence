@@ -44,7 +44,7 @@ type Scene={id:string;content_item_id:string;scene_number?:number;narration?:str
 type Details={workspace:Workspace;campaigns:Campaign[];contentItems:ContentItem[];scenes:Scene[];nextCursor?:string|null};
 type Draft={product_service:string;audience:string;description:string;problem:string;objective:string;duration_days:number;platforms:string[]};
 const initialDraft:Draft={product_service:'',audience:'',description:'',problem:'',objective:'',duration_days:7,platforms:['facebook']};
-const card:React.CSSProperties={background:'#14243a',border:'1px solid #34445c',borderRadius:14,padding:20};
+const card:React.CSSProperties={padding:'clamp(16px,2.5vw,24px)'};
 const field:React.CSSProperties={width:'100%',padding:'11px 12px',border:'1px solid #526580',borderRadius:7,color:'#edf7ff',background:'#0c1828',font:'inherit'};
 const accent='#67e8f9';
 const expiredSession='Sesi tamat. Sila log masuk semula.';
@@ -157,9 +157,10 @@ function ItemBody({item}:{item:ContentItem}){
   Jumlah babak dalam rekod: {typeof obj.count==='number'?obj.count:'—'}</p>;
  return <pre style={{whiteSpace:'pre-wrap',fontSize:12,overflowWrap:'anywhere'}}>{readableBody(body)}</pre>;
 }
-export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionEnabled,publicAutoEnabled=false}:{
- jobHistoryEnabled:boolean;jobSubmissionEnabled:boolean;publicAutoEnabled?:boolean;
+export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionEnabled,publicAutoEnabled=false,ownerRelease=false}:{
+ jobHistoryEnabled:boolean;jobSubmissionEnabled:boolean;publicAutoEnabled?:boolean;ownerRelease?:boolean;
 }){
+ const [motionPaused,setMotionPaused]=useState(false);
  const[workspaces,setWorkspaces]=useState<Workspace[]>([]);
  const[selected,setSelected]=useState('');
  const[detailLoad,setDetailLoad]=useState<WorkspaceLoadState<Details>>(initialWorkspaceLoad);
@@ -356,31 +357,63 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
    setError(e instanceof Error?e.message:'Ralat menyimpan draf.');}
   finally{setSaving(false);}
  }
- return <main className="content-neon-shell" style={{minHeight:'100vh',background:'#07111e',color:'#edf7ff',padding:'30px 18px 80px',fontFamily:'system-ui,Segoe UI,sans-serif'}}>
-  <div style={{maxWidth:1080,margin:'0 auto',display:'grid',gap:22}}>
+ const visibleDetail=indexReady&&detailLoad.status==='ready'&&isContentWorkspaceDetailCurrent(selected,detailLoad)?detailLoad.data:null;
+ const activeWorkspace=indexReady?workspaces.find(workspace=>workspace.id===selected):null;
+ const paged=Boolean(visibleDetail?.nextCursor||pageCursors.length);
+ return <main id="content-studio-home" className="content-neon-shell content-neon-studio" lang="ms" data-motion-paused={motionPaused||undefined}>
+  <aside className="content-neon-rail">
+   <a className="content-neon-rail-brand" href="#content-studio-home" aria-label="BROS CONTENT, utama">
+    <Image src="/bros-content-official.webp" alt="" aria-hidden="true" width={540} height={270} unoptimized/>
+   </a>
+   <span className="content-neon-rail-label">RUANG KERJA</span>
+   <nav className="content-neon-rail-nav" aria-label="Navigasi studio">
+    <a href="#content-studio-home"><span aria-hidden="true">◈</span> Utama</a>
+    {indexReady&&<>
+     <a href="#content-campaign-list"><span aria-hidden="true">▤</span> Kempen</a>
+     <a href="#content-new-campaign-draft" aria-label="Draf baharu"><span aria-hidden="true">✦</span> <span className="content-neon-desktop-label">Draf baharu</span><span className="content-neon-mobile-label">Draf</span></a>
+     {visibleDetail&&<a href="#content-business-profile" aria-label="Business DNA"><span aria-hidden="true">◎</span> <span className="content-neon-desktop-label">Business DNA</span><span className="content-neon-mobile-label">DNA</span></a>}
+    </>}
+   </nav>
+   {indexReady&&<a className="content-neon-mobile-fab" href="#content-new-campaign-draft" aria-label="Buka draf baharu">+</a>}
+  </aside>
+  <div className="content-neon-main">
+   <div className="content-neon-topbar">
+    <div><strong>{ownerRelease?'BROS CONTENT':'BROS CONTENT DEV'}</strong><small>Content Operating System</small></div>
+    <div className="content-neon-topbar-tools">
+     <span className="content-neon-access">{ownerRelease?'Akses pemilik':'Ruang ujian'}</span>
+     <button className="content-neon-motion-toggle" type="button" aria-label={motionPaused?'Sambung animasi':'Jeda animasi'}
+      title={motionPaused?'Sambung animasi':'Jeda animasi'} onClick={()=>setMotionPaused(paused=>!paused)}>
+      <span aria-hidden="true">{motionPaused?'▶':'Ⅱ'}</span>
+     </button>
+    </div>
+   </div>
+  <div className="content-neon-container">
    <header className="content-neon-hero">
-    <Image src="/bros-content-official.webp" alt="Logo rasmi BROS CONTENT" width={540} height={270} className="content-neon-logo" priority unoptimized/>
-    <div>
-     <span className="content-neon-badge">PREVIEW NEON · RUANG UJIAN</span>
-     <h1 style={{fontSize:'clamp(28px,5vw,43px)',margin:'8px 0'}}>BROS CONTENT DEV</h1>
-     <p style={{color:'#bfd0df',margin:'0 0 14px'}}>Rancang, simpan dan buka semula kandungan kempen anda.</p>
-     {indexReady&&<a className="content-neon-action" href="#content-new-campaign-draft">Cipta draf kempen</a>}
+    <div className="content-neon-hero-copy">
+     <span className="content-neon-badge">STUDIO KANDUNGAN</span>
+     <h1>Sistem Kandungan <em>Untuk Peniaga Malaysia.</em></h1>
+     <p>Rancang kempen, cipta kandungan dan sambung kerja anda dalam satu ruang.</p>
+     {indexReady&&<nav className="content-neon-nav" aria-label="Navigasi kempen">
+      <a className="content-neon-action" href="#content-new-campaign-draft"><span aria-hidden="true">✦</span> Cipta draf kempen</a>
+      <a className="content-neon-secondary" href="#content-campaign-list">Lihat kempen</a>
+     </nav>}
+    </div>
+    <div className="content-neon-hero-brand">
+     <div className="content-neon-orbit" aria-hidden="true"/>
+     <div className="content-neon-orbit-track" aria-hidden="true"><span className="content-neon-orbit-runner"/></div>
+     <Image src="/bros-content-official.webp" alt="Logo rasmi BROS CONTENT" width={540} height={270} className="content-neon-logo" priority unoptimized/>
     </div>
    </header>
-   <style>{`
-    .content-neon-shell .content-neon-hero{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:clamp(16px,3vw,32px);padding:clamp(18px,4vw,36px);border:1px solid #215566;border-radius:18px;background:radial-gradient(ellipse at top left,#103746 0%,#0d1b2d 66%)}
-    .content-neon-shell .content-neon-logo{display:block;width:clamp(120px,18vw,220px);height:auto;max-width:100%}
-    .content-neon-shell .content-neon-badge{display:inline-block;color:#a5f3fc;font-size:.73rem;font-weight:700;letter-spacing:.075em}
-    .content-neon-shell .content-neon-action{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:8px;background:#67e8f9;color:#07111e;font-weight:700;text-decoration:none}
-    .content-neon-shell button,.content-neon-shell summary{min-height:44px;max-width:100%;overflow-wrap:anywhere}
-    .content-neon-shell :is(button,a,summary,input,textarea,select):focus-visible{outline:2px solid #a5f3fc;outline-offset:3px}
-    .content-neon-shell #content-new-campaign-draft{scroll-margin:18px;min-width:0}
-    @media(max-width:520px){.content-neon-shell .content-neon-hero{grid-template-columns:minmax(0,1fr);gap:12px}.content-neon-shell .content-neon-logo{width:128px}.content-neon-shell .content-neon-action{width:100%;box-sizing:border-box;justify-content:center}}
-   `}</style>
+   {indexReady&&<section className="content-neon-stats" aria-label="Ringkasan ruang kerja">
+    <div><span aria-hidden="true">◈</span><div><small>Ruang kerja aktif</small><strong>{activeWorkspace?.name??'—'}</strong></div>{activeWorkspace&&<b className="content-neon-mobile-active">Aktif</b>}</div>
+    <div><span aria-hidden="true">▤</span><div><small>{paged?'Kempen di halaman ini':'Kempen tersimpan'}</small><strong>{visibleDetail?.campaigns.length??'—'}</strong></div></div>
+    <div><span aria-hidden="true">✦</span><div><small>{paged?'Draf di halaman ini':'Draf kempen'}</small><strong>{visibleDetail?.campaigns.filter(campaign=>campaign.status==='draft').length??'—'}</strong></div></div>
+   </section>}
    {error&&<div role="alert" style={{...card,borderColor:'#ad665d',color:'#ffd0cb'}}>{error}{error===expiredSession&&
     <> <a href="/content/dev/sign-in" style={{color:accent}}>Log masuk</a></>}</div>}
    {notice&&<div role="status" style={{...card,borderColor:'#679c88'}}>{notice}</div>}
-   <section style={card} aria-label="Pilih ruang kerja">
+   <div className="content-neon-context" hidden={ownerRelease&&indexReady&&workspaces.length===1}>
+   <section className="content-neon-panel" style={card} aria-label="Pilih ruang kerja">
     <h2 style={{fontSize:19,marginTop:0}}>Ruang kerja</h2>
     {loading?<p role="status">Sedang memuatkan…</p>:indexError?<div role="alert" style={{border:'1px solid #ad665d',padding:12,borderRadius:8}}>
      <p style={{color:'#ffd0cb'}}>{indexError}</p>
@@ -394,10 +427,10 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
      style={{border:'1px solid '+(selected===workspace.id?accent:'#526580'),background:selected===workspace.id?'#103b48':'#1a2b43',color:'#edf7ff',padding:'10px 16px',borderRadius:8,cursor:'pointer'}}>
      {workspace.name}</button>)}</div>}
    </section>
-   {indexReady&&detailLoad.status==='ready'&&isContentWorkspaceDetailCurrent(selected,detailLoad)&&
-    <BusinessProfile data={detailLoad.data.workspace.business_dna}/>}
-   {indexReady&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,420px),1fr))',gap:20,alignItems:'start'}}>
-    <section style={card}>
+
+   </div>
+   {indexReady&&<div className="content-neon-grid">
+    <section id="content-campaign-list" className="content-neon-panel" style={card}>
      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
       <h2 style={{fontSize:20,marginTop:0}}>Kempen sedia ada</h2>
       <button type="button" aria-label="Muat semula kempen workspace ini"
@@ -425,7 +458,7 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
      <div style={{display:'grid',gap:12}}>{filterContentCampaigns(detailLoad.data.campaigns,campaignQuery).map(c=>{
       const scopedItems=scopeContentCampaignItems(c.id,detailLoad.data.contentItems,detailLoad.data.scenes);
       const inventory=summarizeContentCampaignInventory(scopedItems);
-      return <article key={c.id} style={{borderTop:'1px solid #34445c',paddingTop:12}}>
+      return <article key={c.id} className="content-neon-campaign">
        <p style={{fontSize:11,color:accent,margin:'0 0 6px'}}>{c.status==='draft'?'Draf':c.status==='completed'?'Status rekod: selesai':safeText(c.status)}</p>
        <h3 style={{fontSize:17,margin:'4px 0 8px'}}>{safeText(c.product_service)}</h3>
        <button type="button" onClick={()=>downloadCampaignHandoff(c)}
@@ -467,16 +500,23 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
         onClick={()=>changeCampaignPage([...pageCursors,detailLoad.data.nextCursor!])}>Halaman seterusnya</button>}
       </nav>}
     </section>
-    {isContentDraftWorkspaceSettled(selected,previousWorkspaceRef.current)?<section id="content-new-campaign-draft" style={card}>
-     <h2 style={{fontSize:20,marginTop:0}}>Draf kempen baharu</h2>
+    <aside className="content-neon-quick content-neon-panel">
+     <h2>Tindakan pantas</h2>
+     <a href="#content-new-campaign-draft"><span aria-hidden="true">✦</span><div><strong>Mula kempen</strong><small>Sediakan draf dan pilih platform</small></div></a>
+     {visibleDetail&&<a href="#content-business-profile"><span aria-hidden="true">◎</span><div><strong>Lihat profil perniagaan</strong><small>Semak Business DNA ruang kerja</small></div></a>}
+    </aside>
+   </div>}
+   {indexReady&&(isContentDraftWorkspaceSettled(selected,previousWorkspaceRef.current)?<section id="content-new-campaign-draft" className="content-neon-panel" style={card}>
+     <span className="content-neon-badge">STUDIO KEMPEN</span>
+     <h2 style={{fontSize:25,margin:'4px 0 16px'}}>Draf kempen baharu</h2>
      {publicAutoEnabled&&<div style={{marginBottom:16}}>
-      <button type="button" disabled={saving||!indexReady}
+      <button className="content-neon-preset" type="button" disabled={saving||!indexReady}
        onClick={()=>setDraft({...publicSellFollowupV1.brief,platforms:[...publicSellFollowupV1.brief.platforms]})}>
        Isi contoh awam: Susulan selepas beri harga
       </button>
       <p style={{fontSize:13}}>Hanya contoh awam yang tak diubah boleh dijana automatik. Draf lain masih boleh disimpan.</p>
      </div>}
-     <form onSubmit={saveDraft} style={{display:'grid',gap:14}}>
+     <form onSubmit={saveDraft} className="content-neon-form">
       <label>Produk / servis *<input required maxLength={200} style={field} value={draft.product_service}
        onChange={e=>setDraft(d=>({...d,product_service:e.target.value}))}/></label>
       <label>Sasaran pelanggan *<textarea required maxLength={2000} rows={2} style={field} value={draft.audience}
@@ -495,20 +535,21 @@ export default function ContentWorkspaceClient({jobHistoryEnabled,jobSubmissionE
         <input type="checkbox" checked={draft.platforms.includes(p)} onChange={()=>togglePlatform(p)}/>{p}</label>)}
       </fieldset>
       <button disabled={saving||!indexReady||draft.platforms.length===0} type="submit"
-       style={{background:accent,border:0,borderRadius:8,color:'#111b29',fontWeight:700,padding:13,cursor:'pointer'}}>
+       className="content-neon-action content-neon-submit">
        {saving?'Menyimpan…':'Simpan draf kempen'}
       </button>
       <p style={{fontSize:12,color:'#b6c1cf'}}>Draf ini menyimpan butiran kempen untuk semakan.</p>
      </form>
-    </section>:<section style={card} role="status">Menukar workspace dan mengosongkan draf sebelumnya…</section>}
-   </div>}
+    </section>:<section className="content-neon-panel" style={card} role="status">Menukar workspace dan mengosongkan draf sebelumnya.</section>)}
+   {visibleDetail&&<BusinessProfile data={visibleDetail.workspace.business_dna}/>}
+  </div>
   </div>
  </main>;
 }
 
 function BusinessProfile({data}:{data:unknown}){
  const fields=buildContentBusinessProfile(data);
- return <section style={card}>
+ return <section id="content-business-profile" className="content-neon-panel" style={card}>
   <h2 style={{fontSize:20,marginTop:0}}>Profil perniagaan (Business DNA)</h2>
   {fields.length===0?<p>Belum ada profil perniagaan tersimpan dalam ruang kerja ini.</p>:
    <dl style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,240px),1fr))',gap:16,marginBottom:0}}>
