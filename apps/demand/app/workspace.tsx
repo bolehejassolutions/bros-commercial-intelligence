@@ -10,18 +10,22 @@ import AcqMeasurementPlan from "./acq-measurement-plan";
 import AcqPilotCase from "./acq-pilot-case";
 import AcqMonitor from "@/app/internal/demand-meta-test/acq-monitor";
 
-const authBase = "https://ep-fancy-queen-b30g0cjn.neonauth.c-4.ap-southeast-1.aws.neon.tech/bros_intelligence_dev/auth";
 const operatorEmail = "rasymokh@gmail.com";
-let client: VanillaBetterAuthClient | undefined;
-function auth() {
-  return client ??= createAuthClient<BetterAuthVanillaAdapterInstance>(authBase, {
-    adapter: BetterAuthVanillaAdapter({fetchOptions:{credentials:"include"}}),
+const authClients = new Map<string,VanillaBetterAuthClient>();
+function clientFor(endpoint:string) {
+  const found=authClients.get(endpoint);
+  if(found)return found;
+  const client=createAuthClient<BetterAuthVanillaAdapterInstance>(endpoint,{
+    adapter:BetterAuthVanillaAdapter({fetchOptions:{credentials:"include"}}),
   });
+  authClients.set(endpoint,client);
+  return client;
 }
-const verified = () => requestNeonPreviewSession(auth(), operatorEmail);
 type Stage = "checking" | "signin" | "code" | "ready";
 
-export default function Workspace({ enabled, ga4Enabled }: { enabled:boolean; ga4Enabled:boolean }) {
+export default function Workspace({ enabled, ga4Enabled, authEndpoint, release }: { enabled:boolean; ga4Enabled:boolean; authEndpoint:string; release:boolean }) {
+  const auth=useCallback(()=>clientFor(authEndpoint),[authEndpoint]);
+  const verified=useCallback(()=>requestNeonPreviewSession(auth(),operatorEmail),[auth]);
   const [motionPaused, setMotionPaused] = useState(false);
   const [view, setView] = useState<AcqView>("acq-v4");
   const [stage, setStage] = useState<Stage>("checking");
@@ -35,7 +39,7 @@ export default function Workspace({ enabled, ga4Enabled }: { enabled:boolean; ga
     verified().then(ok => { if (live) setStage(ok ? "ready" : "signin"); })
       .catch(() => { if(live) { setStage("signin"); setMessage("The sign-in session could not be checked."); }});
     return () => { live = false; };
-  }, [enabled]);
+  }, [enabled,verified]);
   useEffect(() => {
     if (!cooldown) return;
     const t = setTimeout(() => setCooldown(c => Math.max(0,c-1)), 1000);
@@ -77,12 +81,12 @@ export default function Workspace({ enabled, ga4Enabled }: { enabled:boolean; ga
       setStage("signin"); setMessage("Your session expired. Sign in again."); throw Error();
     }
     return requestNeonPreviewToken(auth());
-  }, []);
+  }, [auth,verified]);
   return <main className="bros-luminous demand-studio demand-dashboard demand-standalone">
     <div className="demand-dashboard-wrap">
       <header className="demand-dashboard-header">
         <span className="demand-kicker">BROS DEMAND</span>
-        <span className="luminous-product-pill">PRIVATE STAGING · READ-ONLY</span>
+        <span className="luminous-product-pill">{release ? "PRIVATE · READ-ONLY" : "PRIVATE STAGING · READ-ONLY"}</span>
       </header>
       <section className="demand-aurora-hero" aria-labelledby="demand-overview-heading" data-motion-paused={motionPaused}>
         <div className="demand-aurora-copy">

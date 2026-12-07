@@ -5,32 +5,51 @@ import { createDemandOperatorStatusHandler } from "@/lib/demand/meta-operator-ht
 import { createNeonAuthPrincipalVerifier } from "@/lib/bci/neon-auth-principal.ts";
 import { createNeonDevMembershipLookup } from "@/lib/bci/neon-dev-membership-rows.ts";
 import { createPgReadOnlyTransaction, parseNeonDevConnection } from "@/lib/bci/neon-readonly-transaction.ts";
-import { authBase, operatorEmail, standaloneReadEnabled } from "./config";
+import { operatorEmail, resolveReadScope, parseReleaseMembership, type DemandReadScope } from "./config";
+import { createReleaseMembershipLookup } from "./release-membership";
 
-const origin = new URL(authBase).origin;
-const identity = createNeonAuthPrincipalVerifier({
-  issuer: origin, audience: origin, jwksUrl: authBase + "/.well-known/jwks.json",
-  approvedOperator: { email: operatorEmail }
-});
+function makeAuthorizer(scope:DemandReadScope) {
+  const origin = new URL(scope.authBase).origin;
+  const identity = createNeonAuthPrincipalVerifier({
+    issuer:origin,audience:origin,jwksUrl:scope.authBase+"/.well-known/jwks.json",approvedOperator:{email:operatorEmail},
+  });
+  let pool: Pool | undefined;
+  return async (jwt:string) => {
+    const subject=await identity(jwt).catch(()=>null);
+    if(!subject?.authenticated) throw Error("DEMAND_SESSION_REJECTED");
+    const grants=await Promise.resolve().then(async()=>{
+      if(!pool) {
+        const config=scope.mode==="preview" ? parseNeonDevConnection(scope.membershipUrl,"bci_dev_membership_reader")
+          : parseReleaseMembership(scope.membershipUrl,scope.authBase);
+        pool=new Pool({...config,max:2,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,
+          query_timeout:7000,allowExitOnIdle:true,application_name:"demand-standalone-"+scope.mode});
+        pool.on("error",()=>{});
+      }
+      const tx=createPgReadOnlyTransaction(pool);
+      return scope.mode==="preview" ? createNeonDevMembershipLookup(tx)(subject.userId,"demand")
+        : createReleaseMembershipLookup(tx)(subject.userId);
+    }).catch(()=>{throw Error("DEMAND_MEMBERSHIP_UNAVAILABLE");});
+    const grant=grants[0];
+    if(grants.length!==1||!grant?.active||grant.product!=="demand"||grant.principalId!==subject.userId||
+        grant.tenantId.toLowerCase()!==scope.tenantId) throw Error("MEMBERSHIP_DENIED");
+    return {tenantId:scope.tenantId,principalId:subject.userId};
+  };
+}
 
-let pool: Pool | undefined;
-export async function authorize(jwt: string) {
-  const subject = await identity(jwt).catch(() => null);
-  if (!subject?.authenticated) throw Error("DEMAND_SESSION_REJECTED");
-  const grants = await Promise.resolve().then(async () => {
-    if (!pool) {
-      const config = parseNeonDevConnection(process.env.BCI_NEON_DEV_MEMBERSHIP_DATABASE_URL, "bci_dev_membership_reader");
-      pool = new Pool({...config, max: 2, connectionTimeoutMillis: 5000, idleTimeoutMillis: 10000,
-        query_timeout: 7000, allowExitOnIdle: true, application_name: "demand-standalone-staging"});
-      pool.on("error", () => {});
-    }
-    return createNeonDevMembershipLookup(createPgReadOnlyTransaction(pool))(subject.userId, "demand");
-  }).catch(() => { throw Error("DEMAND_MEMBERSHIP_UNAVAILABLE"); });
-  const grant = grants[0];
-  if (grants.length !== 1 || !grant?.active || grant.product !== "demand" ||
-      grant.principalId !== subject.userId ||
-      grant.tenantId.toLowerCase() !== process.env.BROS_DEMAND_META_TENANT_ID?.toLowerCase()) throw Error("MEMBERSHIP_DENIED");
-  return { tenantId: grant.tenantId.toLowerCase(), principalId: subject.userId };
+const authorizers=new Map<DemandReadScope["mode"],ReturnType<typeof makeAuthorizer>>();
+function authorizer(scope:DemandReadScope) {
+  const current=authorizers.get(scope.mode);
+  if(current)return current;
+  const next=makeAuthorizer(scope);
+  authorizers.set(scope.mode,next);
+  return next;
+}
+
+// GA4 still has an independently restricted preview-only OIDC identity.
+export async function authorize(jwt:string) {
+  const scope=resolveReadScope(process.env,process.env.DEMAND_STANDALONE_HOST??null);
+  if(scope?.mode!=="preview") throw Error("DEMAND_SESSION_REJECTED");
+  return authorizer(scope)(jwt);
 }
 
 async function safeGraphBody(response: Response) {
@@ -55,17 +74,23 @@ async function safeGraphBody(response: Response) {
   }
 }
 
-const report = createDemandOperatorStatusHandler({
-  acqV3: true, acqV4: true, enabled: () => standaloneReadEnabled(process.env, process.env.DEMAND_STANDALONE_HOST ?? null),
-  accountId: ACQ_V3.account, campaignId: ACQ_V3.campaign,
-  apiVersion: process.env.BROS_DEMAND_META_API_VERSION ?? "v26.0",
-  authorize, readToken: () => process.env.BROS_DEMAND_META_ADS_READ_TOKEN ?? null,
-  now: () => new Date(), transport: async (url, init) => {
-    if (new URL(url).origin !== "https://graph.facebook.com" || init.method !== "GET") throw Error("PROVIDER_SCOPE");
-    const r = await fetch(url, {...init, redirect:"error"});
-    return {ok:r.ok, status:r.status, json:() => safeGraphBody(r)};
-  }
-});
+const handlers = new Map<DemandReadScope["mode"],ReturnType<typeof createDemandOperatorStatusHandler>>();
+function reportFor(scope:DemandReadScope) {
+  const current=handlers.get(scope.mode);
+  if(current)return current;
+  const next=createDemandOperatorStatusHandler({
+    acqV3:true,acqV4:true,enabled:()=>true,
+    accountId:ACQ_V3.account,campaignId:ACQ_V3.campaign,apiVersion:scope.apiVersion,
+    authorize:authorizer(scope),readToken:()=>scope.token,now:()=>new Date(),
+    transport:async(url,init)=>{
+      if(new URL(url).origin!=="https://graph.facebook.com"||init.method!=="GET") throw Error("PROVIDER_SCOPE");
+      const r=await fetch(url,{...init,redirect:"error"});
+      return {ok:r.ok,status:r.status,json:()=>safeGraphBody(r)};
+    }
+  });
+  handlers.set(scope.mode,next);
+  return next;
+}
 const headers={"Cache-Control":"private, no-store, max-age=0","Pragma":"no-cache",
   "Vary":"Authorization","X-Content-Type-Options":"nosniff"};
 const reject=(status:number,error:string)=>Response.json({error},{status,headers});
@@ -73,9 +98,10 @@ const reject=(status:number,error:string)=>Response.json({error},{status,headers
 export async function standaloneReport(request: Request) {
   if (request.method !== "GET") return reject(405, "METHOD_NOT_ALLOWED");
   const url = new URL(request.url);
-  if (!standaloneReadEnabled(process.env, url.hostname)) return reject(404, "DEMAND_STATUS_DISABLED");
+  const scope=resolveReadScope(process.env,url.hostname);
+  if (!scope) return reject(404, "DEMAND_STATUS_DISABLED");
   // The shared handler also supports a legacy status view. This app deliberately does not expose it.
   if (!isAcqView(url.searchParams.get("view")) || url.searchParams.getAll("view").length !== 1)
     return reject(404, "DEMAND_STATUS_DISABLED");
-  return report(request);
+  return reportFor(scope)(request);
 }

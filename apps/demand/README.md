@@ -63,3 +63,6 @@ same property, manual campaign and medium, against the dashboard. Do not use
 Meta landing-page views as a substitute; keep GA4 privacy-thresholded data,
 missing rows, reporting timezone mismatch, and a true zero distinct. To turn
 off GA4 reads, unset the feature flag and redeploy. Meta reporting is unaffected.
+
+An optional custom-domain release is separately gated and off by default.
+See [custom-domain release checklist](operations/custom-domain-release.md).
