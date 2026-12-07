@@ -311,7 +311,7 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     await page.getByRole('button', {name: workspaceName, exact: true}).click();
     await page.getByRole('button', {name: 'Cuba semula', exact: true}).click();
     await page.getByRole('heading', {name: 'Profil perniagaan (Business DNA)'}).waitFor();
-    await page.getByText(businessDna.audience.segment, {exact: false}).first().waitFor();
+    await page.locator('#content-business-profile').getByText(businessDna.audience.segment, {exact: true}).waitFor();
     const campaign = page.getByRole('article').filter({has: page.getByRole('heading', {name: existingCampaign, exact: true})});
     await campaign.getByText('Lihat kandungan kempen', {exact: true}).click();
     const sections = [
