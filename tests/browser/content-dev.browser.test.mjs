@@ -8,6 +8,7 @@ import {join, relative, sep} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
+import {createContentGeminiDevGenerator} from '../../lib/content/neon-content-gemini-dev.ts';
 import pg from 'pg';
 import {createContentCampaignPlanner} from '../../lib/content/neon-content-generation-orchestrator.ts';
 import {createContentGeneratedOutputWriter} from '../../lib/content/neon-content-generated-output-writer.ts';
@@ -669,11 +670,19 @@ test('browser verifies authenticated campaign content, draft persistence and ten
     await admin.query(`INSERT INTO content_dev.workspaces
       (id, tenant_id, owner_principal_id, name, business_dna) VALUES ($1, $2, $3, $4, $5)`,
       [geminiWorkspace, tenant, owner, geminiWorkspaceName, geminiDna]);
-    const geminiPlanner = createContentCampaignPlanner(async (_prompt, _schema, name) => {
-      assert.ok(name === 'bros_campaign' || name === 'bros_qc');
-      return name === 'bros_campaign' ? capture.output : capture.qc;
-    });
+    const replies = [capture.output, capture.qc];
+    const geminiPlanner = createContentCampaignPlanner(createContentGeminiDevGenerator(
+      {enabled:true,dataMode:'synthetic-only',apiKey:'ci_fixture_never_sent_000000'},
+      async (_endpoint, request) => {
+        const payload = JSON.parse(String(request?.body));
+        assert.equal(payload.generationConfig.responseMimeType, 'application/json');
+        assert.match(payload.contents[0].parts[0].text, /Kedai Jahit Rekaan|Pelanggan jahitan/);
+        assert.ok(replies.length, 'only generation and quality review are expected');
+        return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(replies.shift())}]}}]});
+      },
+    ));
     const gemini = await geminiPlanner(geminiBrief, geminiDna);
+    assert.equal(replies.length, 0);
     const geminiReceipt = await createContentGeneratedOutputWriter(createContentTransaction(writer))(
       {userId: owner, authenticated: true}, geminiWorkspace, 'gemini-captured-' + geminiWorkspace,
       geminiBrief, gemini.plan, gemini.review,
