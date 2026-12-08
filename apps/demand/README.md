@@ -63,3 +63,12 @@ same property, manual campaign and medium, against the dashboard. Do not use
 Meta landing-page views as a substitute; keep GA4 privacy-thresholded data,
 missing rows, reporting timezone mismatch, and a true zero distinct. To turn
 off GA4 reads, unset the feature flag and redeploy. Meta reporting is unaffected.
+
+### Operator-only CONTENT draft reference
+
+In CONTENT, use **Eksport kandungan (JSON, tanpa media)** on a saved draft.
+In the signed-in DEMAND staging workspace, choose **Buka draf CONTENT** and
+check that **ID asal kempen** matches the CONTENT export. The browser shows
+only the draft ID, product/service, and objective. It does not contact the
+CONTENT server, authenticate the file, save or upload anything, or create
+a paid campaign. Reloading clears the reference.

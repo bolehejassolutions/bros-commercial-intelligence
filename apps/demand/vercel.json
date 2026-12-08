@@ -1,1 +1,8 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json"}
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "work/demand-content-handoff-preview-20261209": false
+    }
+  }
+}

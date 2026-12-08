@@ -8,10 +8,14 @@
       "work/demand-content-same-preview-20261113": false,
       "work/demand-monitor-browser-acceptance-20261113": false,
       "work/demand-copy-report-20261113": false,
-      "integration/demand-monitor-followthrough-20261120": false
+      "integration/demand-monitor-followthrough-20261120": false,
+      "work/demand-content-handoff-preview-20261209": false
     }
   },
   "crons": [
-    { "path": "/api/cron/operator", "schedule": "0 0 * * *" }
+    {
+      "path": "/api/cron/operator",
+      "schedule": "0 0 * * *"
+    }
   ]
 }

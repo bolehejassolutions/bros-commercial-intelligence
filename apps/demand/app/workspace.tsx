@@ -8,6 +8,7 @@ import { isAcqView, type AcqView } from "@/lib/demand/acq-v3-report";
 import SiteTraffic from "./site-traffic";
 import AcqMeasurementPlan from "./acq-measurement-plan";
 import AcqPilotCase from "./acq-pilot-case";
+import ContentDraftReferencePanel from "./content-draft-reference";
 import AcqMonitor from "@/app/internal/demand-meta-test/acq-monitor";
 
 const authBase = "https://ep-fancy-queen-b30g0cjn.neonauth.c-4.ap-southeast-1.aws.neon.tech/bros_intelligence_dev/auth";
@@ -112,6 +113,7 @@ export default function Workspace({ enabled, ga4Enabled }: { enabled:boolean; ga
           <button type="button" onClick={signOut} disabled={busy}>Sign out</button>
         </nav>
         {message && <p role="status">{message}</p>}
+        <ContentDraftReferencePanel />
         <AcqMonitor key={view} getToken={token} dashboard standalone view={view}
           renderSiteTraffic={report => <>
             <AcqMeasurementPlan report={report} />
