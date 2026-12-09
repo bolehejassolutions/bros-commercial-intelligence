@@ -9,13 +9,9 @@
       "fix/content-private-auth-20261206": false,
       "work/content-flow-pack-20261205": false,
       "integration/content-release-rehearsal-20261206": false,
-      "test/content-gemini-preview-20261207": false
+      "test/content-gemini-preview-20261207": false,
+      "test/content-owner-handoff-20261209": false,
+      "test/demand-owner-handoff-20261209": false
     }
-  },
-  "crons": [
-    {
-      "path": "/api/cron/operator",
-      "schedule": "0 0 * * *"
-    }
-  ]
+  }
 }
