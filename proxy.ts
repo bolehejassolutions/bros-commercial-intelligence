@@ -8,6 +8,12 @@ import {contentPrivatePreviewOrigin,usesContentSupabasePreview} from "@/lib/cont
 import {classifyContentOwnerReleasePath,contentOwnerReleasePath,getContentOwnerReleaseOrigin} from "@/lib/content/content-owner-release";
 
 export async function proxy(request: NextRequest) {
+  if(process.env.VERCEL_ENV==='preview' && process.env.VERCEL_GIT_COMMIT_REF==="test/content-owner-handoff-20261209"){
+    const authorized=request.nextUrl.origin==="https://bros-content-git-work-content-ne-a475d7-bolehejassolutions-8492.vercel.app" &&
+      request.nextUrl.pathname==='/handoff-preview';
+    return authorized ? NextResponse.next({request,headers:{'cache-control':'no-store','x-robots-tag':'noindex, nofollow'}}) :
+      new NextResponse(null,{status:404,headers:{'cache-control':'no-store'}});
+  }
   const ownerOrigin=getContentOwnerReleaseOrigin(process.env);
   if(ownerOrigin){
     if(request.nextUrl.origin!==ownerOrigin||process.env.CONTENT_DEV_API_ENABLED!=='true')
