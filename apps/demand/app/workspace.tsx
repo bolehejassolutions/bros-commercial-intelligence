@@ -23,6 +23,7 @@ const verified = () => requestNeonPreviewSession(auth(), operatorEmail);
 type Stage = "checking" | "signin" | "code" | "ready";
 
 export default function Workspace({ enabled, ga4Enabled }: { enabled:boolean; ga4Enabled:boolean }) {
+  const [handoffOnly,setHandoffOnly]=useState(false);
   const [motionPaused, setMotionPaused] = useState(false);
   const [view, setView] = useState<AcqView>("acq-v4");
   const [stage, setStage] = useState<Stage>("checking");
@@ -32,6 +33,7 @@ export default function Workspace({ enabled, ga4Enabled }: { enabled:boolean; ga
   const [cooldown, setCooldown] = useState(0);
   useEffect(() => {
     if (!enabled) return;
+    setHandoffOnly(new URLSearchParams(window.location.hash.slice(1)).has('bros-draft'));
     let live = true;
     verified().then(ok => { if (live) setStage(ok ? "ready" : "signin"); })
       .catch(() => { if(live) { setStage("signin"); setMessage("The sign-in session could not be checked."); }});
@@ -114,13 +116,13 @@ export default function Workspace({ enabled, ga4Enabled }: { enabled:boolean; ga
         </nav>
         {message && <p role="status">{message}</p>}
         <ContentDraftReferencePanel />
-        <AcqMonitor key={view} getToken={token} dashboard standalone view={view}
+        {!handoffOnly && <AcqMonitor key={view} getToken={token} dashboard standalone view={view}
           renderSiteTraffic={report => <>
             <AcqMeasurementPlan report={report} />
             <AcqPilotCase report={report} />
             <SiteTraffic enabled={ga4Enabled} view={report.view}
               since={report.since} until={report.until} getToken={token} />
-          </>} />
+          </>} />}
         <p className="luminous-note">Read-only Meta reporting. No campaign actions or payment changes are available here.</p>
       </> : <section className="luminous-section demand-dashboard-access" aria-labelledby="operator-heading">
         <h2 id="operator-heading">Operator sign-in</h2>
