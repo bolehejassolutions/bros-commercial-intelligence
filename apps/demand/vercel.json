@@ -2,7 +2,9 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
-      "work/demand-content-handoff-preview-20261209": false
+      "work/demand-content-handoff-preview-20261209": false,
+      "test/content-owner-handoff-20261209": false,
+      "test/demand-owner-handoff-20261209": false
     }
   }
 }

@@ -1,14 +1,26 @@
 "use client";
 
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   CONTENT_DRAFT_MAX_BYTES, readContentDraftReference, type ContentDraftReference,
 } from "@/lib/demand/content-draft-import";
+
+import { approvedOrigin, receiveDirectDraft } from "@/lib/bci/content-draft-direct";
 
 export default function ContentDraftReferencePanel() {
   const epoch = useRef(0);
   const [draft, setDraft] = useState<ContentDraftReference | null>(null);
   const [message, setMessage] = useState("");
+  useEffect(()=>{
+    const source=approvedOrigin('https://bros-content-git-work-content-ne-a475d7-bolehejassolutions-8492.vercel.app');
+    const target=approvedOrigin('https://bros-demand-git-work-demand-stan-8a28cb-bolehejassolutions-8492.vercel.app');
+    if(!source||target!==window.location.origin)return;
+    return receiveDirectDraft(source,value=>{
+      ++epoch.current;
+      setDraft(value);
+      setMessage("Rujukan diterima daripada tab CONTENT. Tiada kempen iklan dicipta.");
+    });
+  },[]);
   async function importDraft(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
@@ -40,3 +52,4 @@ export default function ContentDraftReferencePanel() {
     </dl>}
   </section>;
 }
+
