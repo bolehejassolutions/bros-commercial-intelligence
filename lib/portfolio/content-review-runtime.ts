@@ -10,6 +10,7 @@ import {contentReviewOwnerPems,createContentCreativeReuseHandler,readCreativeReu
 import {createContentReviewReadHandler} from './content-review-http.ts';
 import {isDemandCreativeReusePreviewEnabled} from '../demand/meta-preview-ui-gate.ts';
 import {demandMetaPilotRuntime} from '../demand/meta-direct-runtime.ts';
+import {demandContentReusePublicKey} from '../demand/content-creative-reader.ts';
 const authBase='https://ep-fancy-queen-b30g0cjn.neonauth.c-4.ap-southeast-1.aws.neon.tech/bros_intelligence_dev/auth';
 const verify=createNeonAuthPrincipalVerifier({issuer:new URL(authBase).origin,
   audience:new URL(authBase).origin,jwksUrl:authBase+'/.well-known/jwks.json',
@@ -58,7 +59,19 @@ export const handleContentReviewRead=createContentReviewReadHandler({
     if(mode==='demand-reuse'){
       const keyId=JSON.parse(process.env.BROS_DEMAND_PREVIEW_REVIEWER_PUBLIC_KEY||'{}').keyId;
       const jpgReviewKeyId=typeof keyId==='string'&&registeredKeyIds.includes(keyId)?keyId:undefined;
-      return {ready:false,missing:[],registeredKeyIds,demandReuseAvailable:true,jpgReviewKeyId};
+      let previewJpgKeyId=jpgReviewKeyId;
+      const scoped=process.env.BROS_JPG_V01_PREVIEW_REVIEWER_PUBLIC_KEY;
+      if(process.env.VERCEL_ENV==='preview'&&scoped){
+        previewJpgKeyId=undefined;
+        try{
+          const record=JSON.parse(scoped);
+          if(scoped.length<=1024&&Object.keys(record).sort().join(',')==='keyId,publicKeyPem'&&
+            typeof record.keyId==='string'&&/^content-owner-[a-f0-9]{24}$/.test(record.keyId)&&
+            typeof record.publicKeyPem==='string'&&demandContentReusePublicKey(record.publicKeyPem))
+            previewJpgKeyId=record.keyId;
+        } catch {}
+      }
+      return {ready:false,missing:[],registeredKeyIds,demandReuseAvailable:true,jpgReviewKeyId:previewJpgKeyId};
     }
     const missing=[
       ...(process.env.BCI_NEON_DEV_CONTENT_APPROVALS!=='enabled'?['APPROVAL_RUNTIME_NOT_ENABLED']:[]),

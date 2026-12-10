@@ -296,7 +296,7 @@ export default function ContentReview({demandReuseOnly=false}:{demandReuseOnly?:
             {setup&&!setup.ready&&<ul>{setup.missing.map(x=><li key={x}>{missingLabels[x]??x}</li>)}</ul>}
             {!key?<button className="outline-button" type="button" onClick={()=>void makeKey()} disabled={busy}>Sediakan kunci penyemak</button>
               :<><p>Kunci awam: <code>{key.keyId}</code>. Kunci peribadi kekal di pelayar.</p>
-                <button className="outline-button" type="button" onClick={downloadPublicKey}>Muat turun kunci awam</button>
+                <button className="outline-button" type="button" onClick={downloadPublicKey}>Muat turun kunci awam</button>{demandReuseOnly&&setup?.jpgReviewKeyId!==key.keyId&&<label>JSON kunci awam untuk semakan JPG Preview<textarea readOnly value={JSON.stringify({keyId:key.keyId,publicKeyPem:key.publicKeyPem})}/></label>}
                 {!setup?.registeredKeyIds.includes(key.keyId)&&<>
                   <p className="danger-note">Kunci belum didaftarkan pada Preview ini.</p>
                   <button className="outline-button" type="button" onClick={()=>void copyPublicKeyConfig()} disabled={busy}>Salin JSON kunci awam</button>
