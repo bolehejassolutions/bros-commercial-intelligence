@@ -8,6 +8,7 @@ import { isAcqView, type AcqView } from "@/lib/demand/acq-v3-report";
 import SiteTraffic from "./site-traffic";
 import AcqMeasurementPlan from "./acq-measurement-plan";
 import AcqPilotCase from "./acq-pilot-case";
+import PausedCampaignCreator from "@/app/internal/demand-meta-test/paused-campaign-creator";
 import AcqMonitor from "@/app/internal/demand-meta-test/acq-monitor";
 
 const operatorEmail = "rasymokh@gmail.com";
@@ -23,7 +24,7 @@ function clientFor(endpoint:string) {
 }
 type Stage = "checking" | "signin" | "code" | "ready";
 
-export default function Workspace({ enabled, ga4Enabled, authEndpoint, release }: { enabled:boolean; ga4Enabled:boolean; authEndpoint:string; release:boolean }) {
+export default function Workspace({ enabled, ga4Enabled, authEndpoint, release, pausedCreatorEnabled }: { enabled:boolean; ga4Enabled:boolean; authEndpoint:string; release:boolean; pausedCreatorEnabled:boolean }) {
   const auth=useCallback(()=>clientFor(authEndpoint),[authEndpoint]);
   const verified=useCallback(()=>requestNeonPreviewSession(auth(),operatorEmail),[auth]);
   const [motionPaused, setMotionPaused] = useState(false);
@@ -123,7 +124,14 @@ export default function Workspace({ enabled, ga4Enabled, authEndpoint, release }
             <SiteTraffic enabled={ga4Enabled} view={report.view}
               since={report.since} until={report.until} getToken={token} />
           </>} />
-        <p className="luminous-note">Read-only Meta reporting. No campaign actions or payment changes are available here.</p>
+        {pausedCreatorEnabled && !release && <section className="luminous-section" aria-labelledby="paused-operations">
+          <h2 id="paused-operations">Campaign operations</h2>
+          <p>Private Preview. Create only as PAUSED after separate approval. Activation and spending are unavailable.</p>
+          <PausedCampaignCreator signedIn getToken={token} onSessionExpired={() => {
+            setStage("signin"); setMessage("Your session expired. Sign in again.");
+          }} />
+        </section>}
+        <p className="luminous-note">Meta reporting is read-only. No payment changes are available here.</p>
       </> : <section className="luminous-section demand-dashboard-access" aria-labelledby="operator-heading">
         <h2 id="operator-heading">Operator sign-in</h2>
         {(message || stage === "checking") && <p role="status">{message || "Checking sign-in…"}</p>}

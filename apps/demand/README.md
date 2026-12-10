@@ -66,3 +66,17 @@ off GA4 reads, unset the feature flag and redeploy. Meta reporting is unaffected
 
 An optional custom-domain release is separately gated and off by default.
 See [custom-domain release checklist](operations/custom-domain-release.md).
+
+### PAUSED campaign creator integration
+
+The existing operator creator is available only on the exact configured
+standalone Preview host when `DEMAND_STANDALONE_PAUSED_PREVIEW=enabled`.
+Set neither that flag nor write approval for a build-only Preview. Production
+and other hosts return 404 for this route. No existing BCI route changes scope.
+
+A real acceptance run also needs a reviewed restricted development ledger,
+verified creative-to-plan binding, a dedicated Meta management connection, and
+the existing exact-plan approval. Do not repurpose the reporting token. The
+standalone write flag and existing live-acceptance flag must both be explicitly
+enabled for the approved account and plan. Readiness and a successful build do
+not establish permission to create a real object. Activation is not implemented.
