@@ -4,6 +4,9 @@ import type {PilotScope} from './meta-pilot-ledger.ts';
 import {PilotReconciliationRequired} from './meta-pilot-ledger.ts';
 import type {createPausedCampaignService} from './meta-paused-campaign-service.ts';
 import type {createDemandCreativeReview} from './creative-review.ts';
+import type { KeyObject } from 'node:crypto';
+import { verifyExactOriginalJpgReview } from '../portfolio/content-jpg-reuse-review-verifier.ts';
+import { exactJpgReuse } from '../portfolio/content-jpg-reuse-review-contract.ts';
 import type {PreviewJournalReview} from './preview-journal-policy-review.ts';
 import {preparePausedCampaignPlan} from './meta-paused-campaign-plan.ts';
 import {createRegisteredRenditionReadback, reviewRegisteredOriginalJpgForPlan} from './registered-rendition-readback.ts';
@@ -12,6 +15,8 @@ type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jw
   now?: () => number;
   verifyReviewedMetaImage?:boolean;
   registeredRenditionReview?:boolean;
+  jpgReviewOwnerKey?:()=>KeyObject|null;
+  authorizeJpgReview?:(jwt:string)=>Promise<PilotScope>;
   inspectJournal?:(scope:PilotScope,hash:string)=>Promise<PreviewJournalReview|null>;
   creativeReview?:()=>ReturnType<typeof createDemandCreativeReview>|null;
   service:(scope:PilotScope,reauthorize:()=>Promise<void>,jwt:string)=>ReturnType<typeof createPausedCampaignService>};
@@ -77,6 +82,32 @@ export function createPausedCampaignHttpHandler(deps:Deps){
           (ref,digest)=>service.matchReviewedImage(ref,digest))();
         await reauthorize();
         return json(result,200);
+      }
+      if(p.action==='verify_signed_original_jpg'&&deps.registeredRenditionReview){
+        if(Object.keys(p).length!==3||!Object.hasOwn(p,'draft')||typeof p.receipt!=='string'||p.receipt.length>4096)
+          return json({error:'Invalid signed JPG review request.'},400);
+        const key=deps.jpgReviewOwnerKey?.(), authorizeJpg=deps.authorizeJpgReview;
+        if(!key||!authorizeJpg)return json({error:'The registered CONTENT public key is unavailable.',code:'JPG_SIGNER_UNAVAILABLE'},503);
+        const now=deps.now??Date.now,raw=p.receipt;
+        const plan=preparePausedCampaignPlan(scope,p.draft,14000,now());
+        if(plan.planSha256!==exactJpgReuse.planSha256||plan.imageHash!==exactJpgReuse.imageHash||plan.accountId!==exactJpgReuse.accountId)
+          return json({error:'The exact plan did not match.'},409);
+        const sameScope=async()=>{
+          const linked=await authorizeJpg(auth.slice(7));
+          return linked.tenantId===scope.tenantId&&linked.principalId===scope.principalId;
+        };
+        // Metadata and signature must match before any read from Meta.
+        const check=(renditionVerified:boolean)=>verifyExactOriginalJpgReview(raw,{
+          environment:'preview',host:url.host,scope:{tenantId:scope.tenantId,reviewerId:scope.principalId},
+          ownerKey:key,now:now(),renditionVerified,
+        });
+        if(!await sameScope()||!check(true))return json({error:'Receipt or owner scope did not match.'},422);
+        const image=await reviewRegisteredOriginalJpgForPlan(plan,now,(ref,digest)=>
+          deps.service(scope,reauthorize,auth.slice(7)).matchReviewedImage(ref,digest));
+        if(!await sameScope())return json({error:'The reviewer session changed.'},422);
+        const verified=check(image?.state==='REVIEWED_META_RENDITION_MATCH');
+        if(!verified)return json({error:'Receipt or JPG rendition could not be verified.'},422);
+        return json({...verified,planSha256:plan.planSha256,creativeEvidenceOnly:true},200);
       }
       if (p.action === 'review_registered_jpg_plan' && deps.registeredRenditionReview) {
         if(Object.keys(p).length!==2||!Object.hasOwn(p,'draft'))return json({error:'Invalid JPG plan review request.'},400);

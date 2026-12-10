@@ -36,6 +36,7 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
   const [creativeNotice,setCreativeNotice]=useState('');
   const [packetNotice,setPacketNotice]=useState(''),[renditionNotice,setRenditionNotice]=useState('');
   const [jpgNotice,setJpgNotice]=useState(''),[jpgPacket,setJpgPacket]=useState('');
+  const [jpgReceipt,setJpgReceipt]=useState(''),[jpgReceiptNotice,setJpgReceiptNotice]=useState('');
   const packetJson=preview?serializePausedPlanReviewPacket(preview.plan,preview.blockers):'';
   async function request(payload?:unknown){
     const jwt=await getToken();const r=await fetch(endpoint,{method:payload?'POST':'GET',cache:'no-store',credentials:'same-origin',redirect:'error',
@@ -50,7 +51,7 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
       'An operation may have committed. Reconcile the saved plan reference before retrying.':'Action blocked. Check the form, connection and setup.');}return data;
   }
   function clearCreativeReview(){setCreativeReview(null);setCreativeNotice('');}
-  function changed(){setJpgNotice('');setJpgPacket('');setPacketNotice('');setPreview(null);setApproved(false);setResult(null);setUncertain(false);setRetryReceipt(null);setRetryApproved(false);clearCreativeReview();}
+  function changed(){setJpgNotice('');setJpgPacket('');setJpgReceipt('');setJpgReceiptNotice('');setPacketNotice('');setPreview(null);setApproved(false);setResult(null);setUncertain(false);setRetryReceipt(null);setRetryApproved(false);clearCreativeReview();}
   function draft(imageHash=image):Draft{
     const m=budget.trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);if(!m)throw Error('Enter a MYR amount with up to two decimal places.');
     const minor=Number(m[1])*100+Number((m[2]||'').padEnd(2,'0'));
@@ -86,7 +87,7 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
         'The saved Meta image could not be verified.');
     }catch{setRenditionNotice('The saved Meta image could not be verified.');}finally{setBusy(false);}
   }
-  async function review(){if(busy)return;setJpgNotice('');setJpgPacket('');setPacketNotice('');setBusy(true);setApproved(false);setResult(null);
+  async function review(){if(busy)return;setJpgNotice('');setJpgPacket('');setJpgReceipt('');setJpgReceiptNotice('');setPacketNotice('');setBusy(true);setApproved(false);setResult(null);
     try{const data=await request({action:'preview',draft:draft()});
       if(data.source!=='BROS_DEMAND_PAUSED_CREATOR'||data.activationAvailable!==false)throw Error('Unexpected review response.');
       setPreview(data);setUncertain(!!localStorage.getItem('bros-demand-paused:'+data.plan.planSha256));
@@ -117,6 +118,18 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
       setJpgPacket(JSON.stringify(r,null,2));
     } catch {setJpgNotice('The exact JPG could not be verified. CONTENT reuse remains unapproved.');}
     finally {setBusy(false);}
+  }
+  async function verifyJpgReceipt(){
+    if(!preview||busy||!signedIn||preview.plan.planSha256!==REGISTERED_JPG_PLAN_SHA256||!jpgReceipt.trim())return;
+    setBusy(true);setJpgReceiptNotice('Verifying the CONTENT signature and current Meta rendition.');
+    try{
+      const data=await request({action:'verify_signed_original_jpg',draft:draft(),receipt:jpgReceipt.trim()});
+      if(data.status!=='SIGNED_JPG_REVIEW_ONLY'||data.planSha256!==preview.plan.planSha256||data.reviewOnly!==true||
+         data.creativeEvidenceOnly!==true||!['metaUploadAllowed','campaignExecutionAllowed','activationAuthorized','spendAuthorized']
+           .every(k=>data[k]===false))throw Error();
+      setJpgReceiptNotice('CONTENT signature verified for this JPG and this plan. Campaign creation and spending stay locked.');
+    }catch{setJpgReceiptNotice('The CONTENT receipt could not be verified. Check the original plan, signer or expiry.');}
+    finally{setBusy(false);}
   }
   async function reviewCreative(){
     if(busy||!signedIn)return;
@@ -248,6 +261,13 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
         {jpgPacket&&<details><summary>View JPG review evidence</summary>
           <label>JPG review evidence<textarea readOnly rows={8} value={jpgPacket} onFocus={e=>e.currentTarget.select()}/></label>
         </details>}
+      </div>}
+      {registeredRenditionReview&&preview.plan.planSha256===REGISTERED_JPG_PLAN_SHA256&&<div>
+        <a href="https://bros-commercial-intelligence-git-e0a70b-bolehejassolutions-8492.vercel.app/internal/neon-preview/content-review#original-jpg-v01">Open CONTENT Preview to sign</a>
+        <label>Signed CONTENT JPG receipt<textarea rows={4} maxLength={4096} disabled={busy} value={jpgReceipt}
+          onChange={e=>{setJpgReceipt(e.target.value);setJpgReceiptNotice('');}}/></label>
+        <button type="button" disabled={busy||!signedIn||!jpgReceipt.trim()} onClick={verifyJpgReceipt}>Verify signed CONTENT JPG receipt</button>
+        {jpgReceiptNotice&&<p role="status">{jpgReceiptNotice}</p>}
       </div>}
       {preview.journalReview&&<p role='status'>{preview.journalReview.status==='SCOPED_POLICY_VERIFIED'?
         'Neon DEV journal policy verified for this exact plan. Journal write access and Meta actions remain locked.':
