@@ -7,6 +7,7 @@ import type {createDemandCreativeReview} from './creative-review.ts';
 import type { KeyObject } from 'node:crypto';
 import { verifyExactOriginalJpgReview } from '../portfolio/content-jpg-reuse-review-verifier.ts';
 import { exactJpgReuse } from '../portfolio/content-jpg-reuse-review-contract.ts';
+import {registeredJpgReviewDraft,registeredJpgDraftAvailable} from './registered-jpg-review-draft.ts';
 import type {PreviewJournalReview} from './preview-journal-policy-review.ts';
 import {preparePausedCampaignPlan} from './meta-paused-campaign-plan.ts';
 import {createRegisteredRenditionReadback, reviewRegisteredOriginalJpgForPlan} from './registered-rendition-readback.ts';
@@ -82,6 +83,22 @@ export function createPausedCampaignHttpHandler(deps:Deps){
           (ref,digest)=>service.matchReviewedImage(ref,digest))();
         await reauthorize();
         return json(result,200);
+      }
+      if(p.action==='load_registered_jpg_review_draft'&&deps.registeredRenditionReview){
+        if(Object.keys(p).length!==1||url.host!==exactJpgReuse.previewHost)
+          return json({error:'The original JPG review draft is unavailable here.'},400);
+        const now=(deps.now??Date.now)();
+        if(!registeredJpgDraftAvailable(now))
+          return json({error:'The original JPG review window ended.',code:'JPG_REVIEW_DRAFT_EXPIRED'},409);
+        const linked=await deps.authorizeJpgReview?.(auth.slice(7));
+        if(!linked||linked.tenantId!==scope.tenantId||linked.principalId!==scope.principalId)
+          return json({error:'The original JPG review draft is unavailable for this owner.'},403);
+        const plan=preparePausedCampaignPlan(scope,registeredJpgReviewDraft,14000,now);
+        if(plan.planSha256!==exactJpgReuse.planSha256||plan.accountId!==exactJpgReuse.accountId)
+          return json({error:'The registered review draft does not match.'},409);
+        await reauthorize();
+        return json({source:'BROS_REGISTERED_JPG_REVIEW_DRAFT',draft:registeredJpgReviewDraft,
+          planSha256:plan.planSha256,reviewOnly:true,campaignExecutionAllowed:false,spendAuthorized:false},200);
       }
       if(p.action==='verify_signed_original_jpg'&&deps.registeredRenditionReview){
         if(Object.keys(p).length!==3||!Object.hasOwn(p,'draft')||typeof p.receipt!=='string'||p.receipt.length>4096)

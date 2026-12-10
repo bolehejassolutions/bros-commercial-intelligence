@@ -44,6 +44,7 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
       body:payload?JSON.stringify(payload):undefined,signal:AbortSignal.timeout(55000)});
     if(!r.headers.get('cache-control')?.includes('no-store'))throw Error('Response could not be verified.');
     const data=await r.json();
+    if(data.code==='JPG_REVIEW_DRAFT_EXPIRED')throw Error('This JPG review window ended. No date or approval was changed.');
     if(data.code==='CONTENT_CREATIVE_REVIEW_UNAVAILABLE')throw Error('The approved CONTENT source is unavailable in this Preview.');
     if(data.code==='CONTENT_CREATIVE_REVIEW_UNVERIFIED')throw Error('The original or its DEMAND reuse approval could not be verified.');
     if(r.status===401||r.status===403){onSessionExpired();throw Error('Sign in again to continue.');}
@@ -51,7 +52,8 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
       'An operation may have committed. Reconcile the saved plan reference before retrying.':'Action blocked. Check the form, connection and setup.');}return data;
   }
   function clearCreativeReview(){setCreativeReview(null);setCreativeNotice('');}
-  function changed(){setJpgNotice('');setJpgPacket('');setJpgReceipt('');setJpgReceiptNotice('');setPacketNotice('');setPreview(null);setApproved(false);setResult(null);setUncertain(false);setRetryReceipt(null);setRetryApproved(false);clearCreativeReview();}
+  const [draftEdited,setDraftEdited]=useState(false);
+  function changed(){setDraftEdited(true);setJpgNotice('');setJpgPacket('');setJpgReceipt('');setJpgReceiptNotice('');setPacketNotice('');setPreview(null);setApproved(false);setResult(null);setUncertain(false);setRetryReceipt(null);setRetryApproved(false);clearCreativeReview();}
   function draft(imageHash=image):Draft{
     const m=budget.trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);if(!m)throw Error('Enter a MYR amount with up to two decimal places.');
     const minor=Number(m[1])*100+Number((m[2]||'').padEnd(2,'0'));
@@ -86,6 +88,28 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
         r.state==='PROVIDER_RENDITION_CHANGED'?'Meta returned a different file. Image verification is blocked.':
         'The saved Meta image could not be verified.');
     }catch{setRenditionNotice('The saved Meta image could not be verified.');}finally{setBusy(false);}
+  }
+  const blankDraft=!draftEdited&&!name&&!text&&!headline&&!description&&!image;
+  async function loadOriginalReview(){
+    if(busy||!signedIn||!registeredRenditionReview||!blankDraft)return;
+    setBusy(true);setNotice('Loading the exact original JPG review draft.');
+    try {
+      const saved=await request({action:'load_registered_jpg_review_draft'});
+      if(saved.source!=='BROS_REGISTERED_JPG_REVIEW_DRAFT'||saved.planSha256!==REGISTERED_JPG_PLAN_SHA256||
+        saved.reviewOnly!==true||saved.campaignExecutionAllowed!==false||saved.spendAuthorized!==false)throw Error('Review draft could not be verified.');
+      const frozen:Draft=saved.draft;
+      const data=await request({action:'preview',draft:frozen});
+      if(data.source!=='BROS_DEMAND_PAUSED_CREATOR'||data.plan?.planSha256!==REGISTERED_JPG_PLAN_SHA256||
+         data.canCreate!==false||data.activationAvailable!==false)throw Error('The exact review-only plan could not be confirmed.');
+      changed();
+      setName(frozen.name);setBudget((frozen.budgetMinor/100).toFixed(2));setDays(frozen.durationDays);
+      setStart(new Date(Date.parse(frozen.startTime)+8*3600000).toISOString().slice(0,16));
+      setUrl(frozen.landingUrl);setText(frozen.primaryText);setHeadline(frozen.headline);setDescription(frozen.description);
+      setImages(xs=>xs.some(x=>x.hash===frozen.imageHash)?xs:[...xs,{hash:frozen.imageHash,name:'Saya fikir dulu v01 (saved review reference)'}]);
+      setImage(frozen.imageHash);setPreview(data);setUncertain(!!localStorage.getItem('bros-demand-paused:'+data.plan.planSha256));
+      setNotice('Original JPG plan loaded for review only. No campaign can be created from this shortcut.');
+    }catch(e){setNotice(e instanceof Error?e.message:'The original review plan could not be loaded.');}
+    finally{setBusy(false);}
   }
   async function review(){if(busy)return;setJpgNotice('');setJpgPacket('');setJpgReceipt('');setJpgReceiptNotice('');setPacketNotice('');setBusy(true);setApproved(false);setResult(null);
     try{const data=await request({action:'preview',draft:draft()});
@@ -203,6 +227,8 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
     <p role='status'>{notice}</p><button type='button' disabled={!signedIn||busy} onClick={connect}>Check connection and load images</button>
     {registeredRenditionReview&&<div>
       <button type='button' disabled={!signedIn||busy} onClick={checkRegisteredRendition}>Check “Saya fikir dulu” Meta image</button>
+      <button type='button' disabled={!signedIn||busy||!blankDraft} onClick={loadOriginalReview}>Load exact JPG v01 review plan</button>
+      {!blankDraft&&<p>The shortcut does not overwrite the current draft. Open a fresh tab to use it again.</p>}
       {renditionNotice&&<p role='status'>{renditionNotice}</p>}
     </div>}
     {setup.length>0&&<ul>{setup.map(x=><li key={x}>{blockers[x]||'A setup requirement remains unverified.'}</li>)}</ul>}
