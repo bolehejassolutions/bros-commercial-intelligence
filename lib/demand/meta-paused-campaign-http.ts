@@ -5,7 +5,8 @@ import {PilotReconciliationRequired} from './meta-pilot-ledger.ts';
 import type {createPausedCampaignService} from './meta-paused-campaign-service.ts';
 import type {createDemandCreativeReview} from './creative-review.ts';
 import type {PreviewJournalReview} from './preview-journal-policy-review.ts';
-import {createRegisteredRenditionReadback} from './registered-rendition-readback.ts';
+import {preparePausedCampaignPlan} from './meta-paused-campaign-plan.ts';
+import {createRegisteredRenditionReadback, reviewRegisteredOriginalJpgForPlan} from './registered-rendition-readback.ts';
 type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jwt:string)=>Promise<PilotScope>;
   readAcq?: (jwt: string, since: string, until: string) => Promise<AcqReport | null>;
   now?: () => number;
@@ -76,6 +77,18 @@ export function createPausedCampaignHttpHandler(deps:Deps){
           (ref,digest)=>service.matchReviewedImage(ref,digest))();
         await reauthorize();
         return json(result,200);
+      }
+      if (p.action === 'review_registered_jpg_plan' && deps.registeredRenditionReview) {
+        if(Object.keys(p).length!==2||!Object.hasOwn(p,'draft'))return json({error:'Invalid JPG plan review request.'},400);
+        const now=deps.now??Date.now;
+        let plan;
+        try {plan=preparePausedCampaignPlan(scope,p.draft,14000,now());}
+        catch {return json({error:'Exact JPG plan did not match.'},409);}
+        const packet=await reviewRegisteredOriginalJpgForPlan(plan,now,(ref,digest)=>
+          deps.service(scope,reauthorize,auth.slice(7)).matchReviewedImage(ref,digest));
+        if(!packet)return json({error:'Exact JPG plan did not match.'},409);
+        await reauthorize();
+        return json(packet,200);
       }
       if (p.action === 'review_creative') {
         const id = /^[a-zA-Z0-9][a-zA-Z0-9:_-]{7,127}$/;

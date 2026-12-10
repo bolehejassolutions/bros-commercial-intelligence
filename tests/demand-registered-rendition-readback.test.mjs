@@ -51,3 +51,40 @@ test("a changed or unavailable provider file is not verified",async()=>{
     assert.deepEqual(f.counts(),[1,0]);
   }
 });
+
+import { reviewRegisteredOriginalJpgForPlan } from '../lib/demand/registered-rendition-readback.ts';
+import { REGISTERED_JPG_PLAN_SHA256 } from '../lib/demand/registered-jpg-plan-ref.ts';
+const exact={planSha256:REGISTERED_JPG_PLAN_SHA256,imageHash:pinned[0],status:'PAUSED'};
+const time=Date.parse('2026-12-10T21:00:00.000Z');
+test('one original JPG gives immutable unsigned review evidence on the exact PAUSED plan',async()=>{
+  let hits=0;
+  const result=await reviewRegisteredOriginalJpgForPlan(exact,()=>time,async(...args)=>{hits++;assert.deepEqual(args,pinned);return 'EXACT_BYTES'});
+  assert.equal(result.format,'BROS_DEMAND_ORIGINAL_JPG_REVIEW_V1');
+  assert.equal(result.state,'REVIEWED_META_RENDITION_MATCH');
+  assert.equal(result.image.mime,'image/jpeg');
+  assert.equal(result.image.renditionSha256,pinned[1]);
+  assert.notEqual(result.image.sourceSha256,result.image.renditionSha256);
+  assert.equal(result.reviewOnly,true);assert.equal(hits,1);
+  for(const k of ['contentApprovalVerified','metaUploadAllowed','campaignExecutionAllowed','activationAuthorized','spendAuthorized'])assert.equal(result[k],false);
+  assert.equal(Object.hasOwn(result,'signature'),false);
+});
+test('other plan or JPG never hits Meta; expired, changed and uncertain bytes never pass',async()=>{
+  const no=()=>{throw Error('Provider must stay untouched');};
+  for(const p of [{...exact,planSha256:'a'.repeat(64)},{...exact,imageHash:'a'.repeat(32)},{...exact,status:'ACTIVE'}]){
+    assert.equal(await reviewRegisteredOriginalJpgForPlan(p,()=>time,no),null);
+  }
+  const e=Date.parse('2026-12-11T20:30:00.000Z');
+  assert.equal((await reviewRegisteredOriginalJpgForPlan(exact,()=>e,no)).state,'UNVERIFIED');
+  let t=time;
+  assert.equal((await reviewRegisteredOriginalJpgForPlan(exact,()=>t,async()=>{t=e;return 'EXACT_BYTES'})).state,'UNVERIFIED');
+  assert.equal((await reviewRegisteredOriginalJpgForPlan(exact,()=>time,async()=>'DIFFERENT_BYTES')).state,'PROVIDER_RENDITION_CHANGED');
+});
+test('new path rejects supplied evidence, unapproved plan, and legacy environment',async()=>{
+  const payload={action:'review_registered_jpg_plan',draft:{}};
+  const f=fixture(),legacy=fixture({on:false});
+  assert.equal((await f.send({...payload,sourceSha256:pinned[1]})).status,400);
+  assert.equal((await f.send(payload)).status,409);
+  assert.equal((await legacy.send(payload)).status,400);
+  assert.deepEqual(f.counts(),[0,0]);
+  assert.deepEqual(legacy.counts(),[0,0]);
+});
