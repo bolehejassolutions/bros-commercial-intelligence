@@ -9,7 +9,10 @@ import { readContentCreativeOriginal } from "../portfolio/content-review-source.
 import { demandCampaignBudgetCap } from "./meta-paused-campaign-plan.ts";
 import { createPausedCreativeProofVerifier } from "./paused-creative-proof.ts";
 
-type CampaignRuntime = Pick<typeof demandMetaPilotRuntime,"enabled"|"providerActionsEnabled"|"authorize"|"authorizeContentDemand"|"campaignTransaction"|"verifyCampaignLedger">;
+import type {PreviewJournalReview} from "./preview-journal-policy-review.ts";
+import type {PilotScope} from "./meta-pilot-ledger.ts";
+
+type CampaignRuntime = Pick<typeof demandMetaPilotRuntime,"enabled"|"providerActionsEnabled"|"authorize"|"authorizeContentDemand"|"campaignTransaction"|"verifyCampaignLedger"> & {inspectJournal?:(scope:PilotScope,hash:string)=>Promise<PreviewJournalReview|null>};
 
 export function createDemandPausedCampaignRuntimeHandler(runtime:CampaignRuntime,
   readAcq?:Parameters<typeof createPausedCampaignHttpHandler>[0]["readAcq"], standalone=false) {
@@ -27,6 +30,7 @@ export function createDemandPausedCampaignRuntimeHandler(runtime:CampaignRuntime
     enabled:runtime.enabled, providerActionsEnabled:runtime.providerActionsEnabled,
     authorize:runtime.authorize, creativeReview:()=>source()?.review??null, readAcq,
     verifyReviewedMetaImage:standalone, registeredRenditionReview:standalone,
+    inspectJournal:standalone?runtime.inspectJournal:undefined,
     service:(_scope,reauthorize,jwt)=>createPausedCampaignService({
       environment:process.env,application:standalone ? 'demand' : 'bci',reauthorize,now:Date.now,
       verifyLedger:runtime.verifyCampaignLedger,journalProbeOnly:standalone,

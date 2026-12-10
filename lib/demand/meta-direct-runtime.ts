@@ -1,4 +1,5 @@
 import "server-only";
+import {inspectPreviewJournal} from "./preview-journal-policy-review.ts";
 import { createDemandOperatorStatusHandler } from "./meta-operator-http.ts";
 import { Pool } from "pg";
 import { createNeonAuthPrincipalVerifier, type NeonAuthVerifyStage } from "../bci/neon-auth-principal.ts";
@@ -266,9 +267,10 @@ export const demandMetaPilotRuntime = {
   },
 };
 
+
 /** Standalone gets only the PAUSED creator dependencies, not the legacy routes. */
 export function createStandaloneCampaignRuntime(admitted: () => boolean): Pick<typeof demandMetaPilotRuntime,
-  "enabled"|"providerActionsEnabled"|"authorize"|"authorizeContentDemand"|"campaignTransaction"|"verifyCampaignLedger"> {
+  "enabled"|"providerActionsEnabled"|"authorize"|"authorizeContentDemand"|"campaignTransaction"|"verifyCampaignLedger"> & {inspectJournal:(scope:import("./meta-pilot-ledger.ts").PilotScope,hash:string)=>ReturnType<typeof inspectPreviewJournal>} {
   const authorize=async (jwt:string)=>{
     if(!admitted())throw Error("DEMAND_SESSION_REJECTED");
     return authorizeDemandOperator(jwt,admitted);
@@ -299,6 +301,7 @@ export function createStandaloneCampaignRuntime(admitted: () => boolean): Pick<t
     },
     // Dedicated Preview credential is for rolled-back verification only.
     campaignTransaction:async ()=>{throw Error("PREVIEW_JOURNAL_PROBE_ONLY");},
+    inspectJournal:(scope,hash)=>inspectPreviewJournal(()=>{if(!ledgerEnabled())throw Error();return getJournalPool();},scope,hash),
     async verifyCampaignLedger(scope) {
       if(!ledgerEnabled())throw Error();
       return verifyPilotLedger(getJournalPool(),scope,{pausedCampaignPlanSha256:randomBytes(32).toString("hex"),journalRole:role});

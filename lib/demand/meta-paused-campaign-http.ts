@@ -4,12 +4,14 @@ import type {PilotScope} from './meta-pilot-ledger.ts';
 import {PilotReconciliationRequired} from './meta-pilot-ledger.ts';
 import type {createPausedCampaignService} from './meta-paused-campaign-service.ts';
 import type {createDemandCreativeReview} from './creative-review.ts';
+import type {PreviewJournalReview} from './preview-journal-policy-review.ts';
 import {createRegisteredRenditionReadback} from './registered-rendition-readback.ts';
 type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jwt:string)=>Promise<PilotScope>;
   readAcq?: (jwt: string, since: string, until: string) => Promise<AcqReport | null>;
   now?: () => number;
   verifyReviewedMetaImage?:boolean;
   registeredRenditionReview?:boolean;
+  inspectJournal?:(scope:PilotScope,hash:string)=>Promise<PreviewJournalReview|null>;
   creativeReview?:()=>ReturnType<typeof createDemandCreativeReview>|null;
   service:(scope:PilotScope,reauthorize:()=>Promise<void>,jwt:string)=>ReturnType<typeof createPausedCampaignService>};
 const headers={'Cache-Control':'private, no-store, max-age=0',Pragma:'no-cache',Vary:'Authorization','X-Content-Type-Options':'nosniff'};
@@ -101,7 +103,10 @@ export function createPausedCampaignHttpHandler(deps:Deps){
       if(p.action==='verify_ledger'&&Object.keys(p).length===1)return json(await service.verifyLedger(scope),200);
       if(p.action==='preview'&&Object.keys(p).length===2&&Object.hasOwn(p,'draft')){
         const preview=await service.preview(scope,p.draft);
-        return json(deps.providerActionsEnabled?.() ? preview : {...preview,canCreate:false,
+        const journalReview=deps.inspectJournal?await deps.inspectJournal(scope,preview.plan.planSha256):null;
+        if(journalReview)await reauthorize();
+        const reviewed=journalReview?{...preview,journalReview}:preview;
+        return json(deps.providerActionsEnabled?.() ? reviewed : {...reviewed,canCreate:false,
           blockers:[...preview.blockers,'LIVE_ACCEPTANCE_LOCKED']},200);
       }
       if(p.action==='reconcile'&&Object.keys(p).length===4&&Object.hasOwn(p,'draft')&&

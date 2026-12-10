@@ -1,10 +1,11 @@
 'use client';
 import {useState} from 'react';
+import type {PreviewJournalReview} from '@/lib/demand/preview-journal-policy-review';
 import type {PausedCampaignPlan} from '@/lib/demand/meta-paused-campaign-plan';
 import {serializePausedPlanReviewPacket,PAUSED_PLAN_TARGET} from '@/lib/demand/paused-plan-review-packet';
 type Draft={name:string;budgetMinor:number;durationDays:number;startTime:string;landingUrl:string;
   primaryText:string;headline:string;description:string;imageHash:string};
-type Preview={plan:PausedCampaignPlan;blockers:string[];providerVerified:boolean;canCreate:boolean;existingSteps:number};
+type Preview={plan:PausedCampaignPlan;blockers:string[];providerVerified:boolean;canCreate:boolean;existingSteps:number;journalReview?:PreviewJournalReview};
 type CreativeReview={source:string;state:string;assetId:string;creativeVersion:string;
   planSha256:string;reviewDigest:string;mediaSha256:string;approvalEvidenceId:string;
   metaUploadAllowed:boolean;campaignExecutionAllowed:boolean;metaImageMatch?:'EXACT_BYTES'|'DIFFERENT_BYTES'|'UNVERIFIED'};
@@ -225,6 +226,10 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
         {packetNotice&&<p role='status'>{packetNotice}</p>}
       </details>
       <p>This file is for review only. It does not approve or create a campaign.</p>
+      {preview.journalReview&&<p role='status'>{preview.journalReview.status==='SCOPED_POLICY_VERIFIED'?
+        'Neon DEV journal policy verified for this exact plan. Journal write access and Meta actions remain locked.':
+        preview.journalReview.status==='EXPIRED'?'The DEV journal review window for this plan expired. No writes are enabled.':
+        'The DEV journal policy could not be verified. No writes are enabled.'}</p>}
       {preview.blockers.length>0&&<ul>{preview.blockers.map(x=><li key={x}>{blockers[x]||'A setup requirement remains unverified.'}</li>)}</ul>}
       {uncertain&&<p>A submission already exists for this plan. Reconcile its recorded objects before submitting another operation.</p>}
       <button type='button' disabled={busy||!signedIn} onClick={reconcile}>Reconcile existing PAUSED objects</button>
