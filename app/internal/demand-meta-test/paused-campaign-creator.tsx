@@ -1,11 +1,15 @@
 'use client';
 import {useState} from 'react';
+import { REGISTERED_JPG_PLAN_SHA256 } from '@/lib/demand/registered-jpg-plan-ref';
+import type {PreviewJournalReview} from '@/lib/demand/preview-journal-policy-review';
+import type {PausedCampaignPlan} from '@/lib/demand/meta-paused-campaign-plan';
+import {serializePausedPlanReviewPacket,PAUSED_PLAN_TARGET} from '@/lib/demand/paused-plan-review-packet';
 type Draft={name:string;budgetMinor:number;durationDays:number;startTime:string;landingUrl:string;
   primaryText:string;headline:string;description:string;imageHash:string};
-type Preview={plan:Draft&{planSha256:string;endTime:string};blockers:string[];providerVerified:boolean;canCreate:boolean;existingSteps:number};
+type Preview={plan:PausedCampaignPlan;blockers:string[];providerVerified:boolean;canCreate:boolean;existingSteps:number;journalReview?:PreviewJournalReview};
 type CreativeReview={source:string;state:string;assetId:string;creativeVersion:string;
   planSha256:string;reviewDigest:string;mediaSha256:string;approvalEvidenceId:string;
-  metaUploadAllowed:boolean;campaignExecutionAllowed:boolean};
+  metaUploadAllowed:boolean;campaignExecutionAllowed:boolean;metaImageMatch?:'EXACT_BYTES'|'DIFFERENT_BYTES'|'UNVERIFIED'};
 const endpoint='/api/internal/demand-meta-campaigns';
 const blockers:Record<string,string>={PAUSED_CREATION_NOT_ENABLED:'Paused campaign creation has not been enabled for this Preview.',
   CREATOR_LEDGER_NOT_REVIEWED:'The scoped campaign journal needs its development setup review.',
@@ -13,8 +17,10 @@ const blockers:Record<string,string>={PAUSED_CREATION_NOT_ENABLED:'Paused campai
   PAUSED_CREATIVE_EVIDENCE_REQUIRED:'The plan needs approved CONTENT copy and original media linked to the selected Meta image.',
   META_MANAGEMENT_OR_IMAGE_LIBRARY_UNVERIFIED:'The current Meta connection or image library could not be verified.',
   META_ACCOUNT_IMAGE_OR_IDENTITIES_UNVERIFIED:'Meta could not confirm the account, selected image or Malaysia identity mapping.',
+  LIVE_ACCEPTANCE_LOCKED:'Meta actions are locked in this Preview.',
+  DURABLE_JOURNAL_NOT_ENABLED:'The journal passed a rollback test only. Recording real campaign actions is not enabled.',
   LEDGER_UNAVAILABLE_OR_RECONCILIATION_REQUIRED:'The campaign journal is unavailable or an earlier operation needs reconciliation.'};
-export default function PausedCampaignCreator({getToken,signedIn,onSessionExpired}:{getToken:()=>Promise<string>;signedIn:boolean;onSessionExpired:()=>void}){
+export default function PausedCampaignCreator({getToken,signedIn,onSessionExpired,registeredRenditionReview=false}:{registeredRenditionReview?:boolean;getToken:()=>Promise<string>;signedIn:boolean;onSessionExpired:()=>void}){
   const [name,setName]=useState(''),[budget,setBudget]=useState('140.00'),[days,setDays]=useState(7);
   const [start,setStart]=useState(new Date(Date.now()+9*3600000).toISOString().slice(0,16));
   const [url,setUrl]=useState('https://bros.bolehejas.com/'),[text,setText]=useState(''),[headline,setHeadline]=useState(''),[description,setDescription]=useState('');
@@ -28,12 +34,17 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
   const [reviewImageHash,setReviewImageHash]=useState('');
   const [creativeReview,setCreativeReview]=useState<CreativeReview|null>(null);
   const [creativeNotice,setCreativeNotice]=useState('');
+  const [packetNotice,setPacketNotice]=useState(''),[renditionNotice,setRenditionNotice]=useState('');
+  const [jpgNotice,setJpgNotice]=useState(''),[jpgPacket,setJpgPacket]=useState('');
+  const [jpgReceipt,setJpgReceipt]=useState(''),[jpgReceiptNotice,setJpgReceiptNotice]=useState('');
+  const packetJson=preview?serializePausedPlanReviewPacket(preview.plan,preview.blockers):'';
   async function request(payload?:unknown){
     const jwt=await getToken();const r=await fetch(endpoint,{method:payload?'POST':'GET',cache:'no-store',credentials:'same-origin',redirect:'error',
       headers:{Authorization:'Bearer '+jwt,...(payload?{'Content-Type':'application/json'}:{})},
       body:payload?JSON.stringify(payload):undefined,signal:AbortSignal.timeout(55000)});
     if(!r.headers.get('cache-control')?.includes('no-store'))throw Error('Response could not be verified.');
     const data=await r.json();
+    if(data.code==='JPG_REVIEW_DRAFT_EXPIRED')throw Error('This JPG review window ended. No date or approval was changed.');
     if(data.code==='CONTENT_CREATIVE_REVIEW_UNAVAILABLE')throw Error('The approved CONTENT source is unavailable in this Preview.');
     if(data.code==='CONTENT_CREATIVE_REVIEW_UNVERIFIED')throw Error('The original or its DEMAND reuse approval could not be verified.');
     if(r.status===401||r.status===403){onSessionExpired();throw Error('Sign in again to continue.');}
@@ -41,7 +52,8 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
       'An operation may have committed. Reconcile the saved plan reference before retrying.':'Action blocked. Check the form, connection and setup.');}return data;
   }
   function clearCreativeReview(){setCreativeReview(null);setCreativeNotice('');}
-  function changed(){setPreview(null);setApproved(false);setResult(null);setUncertain(false);setRetryReceipt(null);setRetryApproved(false);clearCreativeReview();}
+  const [draftEdited,setDraftEdited]=useState(false);
+  function changed(){setDraftEdited(true);setJpgNotice('');setJpgPacket('');setJpgReceipt('');setJpgReceiptNotice('');setPacketNotice('');setPreview(null);setApproved(false);setResult(null);setUncertain(false);setRetryReceipt(null);setRetryApproved(false);clearCreativeReview();}
   function draft(imageHash=image):Draft{
     const m=budget.trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);if(!m)throw Error('Enter a MYR amount with up to two decimal places.');
     const minor=Number(m[1])*100+Number((m[2]||'').padEnd(2,'0'));
@@ -51,16 +63,98 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
   async function connect(){if(busy)return;setBusy(true);try{const data=await request();
     if(data.source!=='BROS_DEMAND_PAUSED_CREATOR'||data.activationAvailable!==false)throw Error('Unexpected creator response.');
     setImages(data.images?.items||[]);setSetup(data.missing);
+    if(!data.connectionVerified){
+      const code=typeof data.connectionReason==='string'&&/^[A-Z_]+$/.test(data.connectionReason)?data.connectionReason:'UNVERIFIED';
+      const phase=['token','app','app_ownership','account'].includes(data.connectionPhase)?' / '+data.connectionPhase:'';
+      setNotice('Meta connection not verified ('+code+phase+'). No campaign changed.');return;
+    }
+    if(data.missing.includes('CREATOR_LEDGER_NOT_REVIEWED')){
+      setNotice('Meta connection verified. '+(data.images?'Image library verified. ':'Image library unverified. ')+'Campaign creation is locked.');return;
+    }
     const ledger=await request({action:'verify_ledger'});
-    setNotice(data.connectionVerified&&ledger.status==='VERIFIED_PASS'&&ledger.probeRolledBack===true?
-      'Meta connection, image library and scoped campaign journal verified. Complete the campaign below.':'Setup could not be fully confirmed.');}
+    setNotice(data.images&&ledger.status==='VERIFIED_PASS'&&ledger.probeRolledBack===true?
+      'Meta connection and image library verified. Campaign journal verified; test record rolled back.':'Setup could not be fully confirmed.');}
     catch(e){setNotice(e instanceof Error?e.message:'Connection unavailable.');}finally{setBusy(false);}}
-  async function review(){if(busy)return;setBusy(true);setApproved(false);setResult(null);
+  async function checkRegisteredRendition(){
+    if(busy||!signedIn||!registeredRenditionReview)return;
+    setBusy(true);setRenditionNotice('Checking the saved Meta image…');
+    try {
+      const r=await request({action:'review_registered_rendition'});
+      if(r.source!=='BROS_DEMAND_REGISTERED_RENDITION_READ_ONLY'||r.contentApprovalVerified!==false||
+         r.metaUploadAllowed!==false||r.campaignExecutionAllowed!==false||r.spendAuthorized!==false)
+        throw Error();
+      setRenditionNotice(r.state==='REVIEWED_META_RENDITION_MATCH'?
+        'Meta image matches the reviewed “Saya fikir dulu” copy with the added colour profile. Review only; no campaign permission.':
+        r.state==='PROVIDER_RENDITION_CHANGED'?'Meta returned a different file. Image verification is blocked.':
+        'The saved Meta image could not be verified.');
+    }catch{setRenditionNotice('The saved Meta image could not be verified.');}finally{setBusy(false);}
+  }
+  const blankDraft=!draftEdited&&!name&&!text&&!headline&&!description&&!image;
+  async function loadOriginalReview(){
+    if(busy||!signedIn||!registeredRenditionReview||!blankDraft)return;
+    setBusy(true);setNotice('Loading the exact original JPG review draft.');
+    try {
+      const saved=await request({action:'load_registered_jpg_review_draft'});
+      if(saved.source!=='BROS_REGISTERED_JPG_REVIEW_DRAFT'||saved.planSha256!==REGISTERED_JPG_PLAN_SHA256||
+        saved.reviewOnly!==true||saved.campaignExecutionAllowed!==false||saved.spendAuthorized!==false)throw Error('Review draft could not be verified.');
+      const frozen:Draft=saved.draft;
+      const data=await request({action:'preview',draft:frozen});
+      if(data.source!=='BROS_DEMAND_PAUSED_CREATOR'||data.plan?.planSha256!==REGISTERED_JPG_PLAN_SHA256||
+         data.canCreate!==false||data.activationAvailable!==false)throw Error('The exact review-only plan could not be confirmed.');
+      changed();
+      setName(frozen.name);setBudget((frozen.budgetMinor/100).toFixed(2));setDays(frozen.durationDays);
+      setStart(new Date(Date.parse(frozen.startTime)+8*3600000).toISOString().slice(0,16));
+      setUrl(frozen.landingUrl);setText(frozen.primaryText);setHeadline(frozen.headline);setDescription(frozen.description);
+      setImages(xs=>xs.some(x=>x.hash===frozen.imageHash)?xs:[...xs,{hash:frozen.imageHash,name:'Saya fikir dulu v01 (saved review reference)'}]);
+      setImage(frozen.imageHash);setPreview(data);setUncertain(!!localStorage.getItem('bros-demand-paused:'+data.plan.planSha256));
+      setNotice('Original JPG plan loaded for review only. No campaign can be created from this shortcut.');
+    }catch(e){setNotice(e instanceof Error?e.message:'The original review plan could not be loaded.');}
+    finally{setBusy(false);}
+  }
+  async function review(){if(busy)return;setJpgNotice('');setJpgPacket('');setJpgReceipt('');setJpgReceiptNotice('');setPacketNotice('');setBusy(true);setApproved(false);setResult(null);
     try{const data=await request({action:'preview',draft:draft()});
       if(data.source!=='BROS_DEMAND_PAUSED_CREATOR'||data.activationAvailable!==false)throw Error('Unexpected review response.');
       setPreview(data);setUncertain(!!localStorage.getItem('bros-demand-paused:'+data.plan.planSha256));
       setNotice(data.canCreate?'Exact campaign plan checked. Review the details before creating it.':'Review prepared; resolve the requirements shown below.');}
     catch(e){setPreview(null);setNotice(e instanceof Error?e.message:'Review unavailable.');}finally{setBusy(false);}}
+  function downloadReview(){
+    if(!preview||busy)return;
+    const url=URL.createObjectURL(new Blob([packetJson],{type:'application/json'}));
+    const anchor=document.createElement('a');anchor.href=url;
+    anchor.download='bros-demand-review-'+preview.plan.planSha256.slice(0,12)+'.json';
+    document.body.appendChild(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
+  }
+  async function copyReview(){
+    if(!packetJson||busy)return;
+    try{await navigator.clipboard.writeText(packetJson);setPacketNotice('Review JSON copied. No campaign was changed.');}
+    catch{setPacketNotice('Clipboard unavailable. Select and copy the JSON below.');}
+  }
+  async function reviewOriginalJpg(){
+    if(!preview||busy||!signedIn||!registeredRenditionReview||preview.plan.planSha256!==REGISTERED_JPG_PLAN_SHA256)return;
+    setBusy(true);setJpgPacket('');setJpgNotice('Checking the original JPG reference and Meta rendition.');
+    try {
+      const r=await request({action:'review_registered_jpg_plan',draft:draft()});
+      if(r.format!=='BROS_DEMAND_ORIGINAL_JPG_REVIEW_V1'||r.version!==1||r.planSha256!==preview.plan.planSha256||
+         r.image?.imageHash!==preview.plan.imageHash||r.image?.mime!=='image/jpeg'||r.reviewOnly!==true||
+         !['contentApprovalVerified','metaUploadAllowed','campaignExecutionAllowed','activationAuthorized','spendAuthorized'].every(k=>r[k]===false))throw Error();
+      if(r.state!=='REVIEWED_META_RENDITION_MATCH')throw Error();
+      setJpgNotice('Original JPG v01 and Meta rendition verified for this exact plan. CONTENT reuse is not approved.');
+      setJpgPacket(JSON.stringify(r,null,2));
+    } catch {setJpgNotice('The exact JPG could not be verified. CONTENT reuse remains unapproved.');}
+    finally {setBusy(false);}
+  }
+  async function verifyJpgReceipt(){
+    if(!preview||busy||!signedIn||preview.plan.planSha256!==REGISTERED_JPG_PLAN_SHA256||!jpgReceipt.trim())return;
+    setBusy(true);setJpgReceiptNotice('Verifying the CONTENT signature and current Meta rendition.');
+    try{
+      const data=await request({action:'verify_signed_original_jpg',draft:draft(),receipt:jpgReceipt.trim()});
+      if(data.status!=='SIGNED_JPG_REVIEW_ONLY'||data.planSha256!==preview.plan.planSha256||data.reviewOnly!==true||
+         data.creativeEvidenceOnly!==true||!['metaUploadAllowed','campaignExecutionAllowed','activationAuthorized','spendAuthorized']
+           .every(k=>data[k]===false))throw Error();
+      setJpgReceiptNotice('CONTENT signature verified for this JPG and this plan. Campaign creation and spending stay locked.');
+    }catch{setJpgReceiptNotice('The CONTENT receipt could not be verified. Check the original plan, signer or expiry.');}
+    finally{setBusy(false);}
+  }
   async function reviewCreative(){
     if(busy||!signedIn)return;
     setBusy(true);setCreativeReview(null);setCreativeNotice('Checking the original and its reuse approval…');
@@ -74,7 +168,11 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
          ![data.planSha256,data.reviewDigest,data.mediaSha256].every(x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x))||
          typeof data.approvalEvidenceId!=='string'||data.metaUploadAllowed!==false||data.campaignExecutionAllowed!==false)
         throw Error('Creative review response could not be verified.');
-      setCreativeReview(data);setCreativeNotice('Original and reuse approval verified for this campaign plan. The Meta image reference awaits separate verification.');
+      setCreativeReview(data);setCreativeNotice(data.metaImageMatch==='EXACT_BYTES' ?
+        'The Meta image matches the approved CONTENT original byte for byte. This does not approve campaign creation.' :
+        data.metaImageMatch==='DIFFERENT_BYTES' ?
+        'The Meta image file differs from the approved original. Meta may have re-encoded it; no match was certified.' :
+        'Original and reuse approval verified. The selected Meta image has not been confirmed as an exact match.');
     } catch(e){setCreativeNotice(e instanceof Error?e.message:'Creative review is unavailable.');}
     finally{setBusy(false);}
   }
@@ -127,6 +225,12 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
   return <section className='auth-form' aria-labelledby='paused-creator-title' style={{border:'1px solid #52647a',padding:'1.2rem',borderRadius:12,marginBottom:'2rem'}}>
     <h3 id='paused-creator-title'>Review a PAUSED campaign plan</h3><p>Malaysia · ages 21–45 · Facebook and Instagram feeds · Website Purchase · RM140 lifetime plan ceiling.</p>
     <p role='status'>{notice}</p><button type='button' disabled={!signedIn||busy} onClick={connect}>Check connection and load images</button>
+    {registeredRenditionReview&&<div>
+      <button type='button' disabled={!signedIn||busy} onClick={checkRegisteredRendition}>Check “Saya fikir dulu” Meta image</button>
+      <button type='button' disabled={!signedIn||busy||!blankDraft} onClick={loadOriginalReview}>Load exact JPG v01 review plan</button>
+      {!blankDraft&&<p>The shortcut does not overwrite the current draft. Open a fresh tab to use it again.</p>}
+      {renditionNotice&&<p role='status'>{renditionNotice}</p>}
+    </div>}
     {setup.length>0&&<ul>{setup.map(x=><li key={x}>{blockers[x]||'A setup requirement remains unverified.'}</li>)}</ul>}
     <label>Campaign name<input value={name} maxLength={100} disabled={busy} onChange={e=>{changed();setName(e.target.value);}}/></label>
     <label>Lifetime budget (MYR)<input value={budget} inputMode='decimal' disabled={busy} onChange={e=>{changed();setBudget(e.target.value);}}/></label>
@@ -161,6 +265,40 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
     </fieldset>}
     {preview&&<div><h4>Reviewed plan</h4><p>{preview.plan.name} · RM{(preview.plan.budgetMinor/100).toFixed(2)} lifetime · {preview.plan.durationDays} days</p>
       <p>Start: {new Date(preview.plan.startTime).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'})} MYT</p><p>Destination: {preview.plan.landingUrl}</p>
+      <p>End: {new Date(preview.plan.endTime).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'})} MYT</p>
+      <p>{PAUSED_PLAN_TARGET.country} · ages {PAUSED_PLAN_TARGET.ageMin}–{PAUSED_PLAN_TARGET.ageMax} · {PAUSED_PLAN_TARGET.placements.join(' & ')} · {PAUSED_PLAN_TARGET.objective}</p>
+      <details open><summary>Exact creative and copy</summary>
+        <dl><dt>Image reference</dt><dd><code>{preview.plan.imageHash}</code></dd>
+          <dt>Primary text</dt><dd style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{preview.plan.primaryText}</dd>
+          <dt>Headline</dt><dd>{preview.plan.headline}</dd>
+          <dt>Description</dt><dd>{preview.plan.description||'None'}</dd>
+          <dt>Call to action</dt><dd>{PAUSED_PLAN_TARGET.cta}</dd></dl>
+      </details>
+      <button type='button' disabled={busy} onClick={downloadReview}>Download review only (JSON)</button>
+      <details><summary>View or copy review JSON</summary>
+        <label>Review JSON<textarea readOnly value={packetJson} rows={8} onFocus={e=>e.currentTarget.select()} /></label>
+        <button type='button' disabled={busy} onClick={copyReview}>Copy review JSON</button>
+        {packetNotice&&<p role='status'>{packetNotice}</p>}
+      </details>
+      <p>This file is for review only. It does not approve or create a campaign.</p>
+      {registeredRenditionReview&&preview.plan.planSha256===REGISTERED_JPG_PLAN_SHA256&&<div>
+        <button type='button' disabled={busy||!signedIn} onClick={reviewOriginalJpg}>Review original JPG v01 for this plan</button>
+        {jpgNotice&&<p role='status'>{jpgNotice}</p>}
+        {jpgPacket&&<details><summary>View JPG review evidence</summary>
+          <label>JPG review evidence<textarea readOnly rows={8} value={jpgPacket} onFocus={e=>e.currentTarget.select()}/></label>
+        </details>}
+      </div>}
+      {registeredRenditionReview&&preview.plan.planSha256===REGISTERED_JPG_PLAN_SHA256&&<div>
+        <a href="https://bros-commercial-intelligence-git-e0a70b-bolehejassolutions-8492.vercel.app/internal/neon-preview/content-review#original-jpg-v01">Open CONTENT Preview to sign</a>
+        <label>Signed CONTENT JPG receipt<textarea rows={4} maxLength={4096} disabled={busy} value={jpgReceipt}
+          onChange={e=>{setJpgReceipt(e.target.value);setJpgReceiptNotice('');}}/></label>
+        <button type="button" disabled={busy||!signedIn||!jpgReceipt.trim()} onClick={verifyJpgReceipt}>Verify signed CONTENT JPG receipt</button>
+        {jpgReceiptNotice&&<p role="status">{jpgReceiptNotice}</p>}
+      </div>}
+      {preview.journalReview&&<p role='status'>{preview.journalReview.status==='SCOPED_POLICY_VERIFIED'?
+        'Neon DEV journal policy verified for this exact plan. Journal write access and Meta actions remain locked.':
+        preview.journalReview.status==='EXPIRED'?'The DEV journal review window for this plan expired. No writes are enabled.':
+        'The DEV journal policy could not be verified. No writes are enabled.'}</p>}
       {preview.blockers.length>0&&<ul>{preview.blockers.map(x=><li key={x}>{blockers[x]||'A setup requirement remains unverified.'}</li>)}</ul>}
       {uncertain&&<p>A submission already exists for this plan. Reconcile its recorded objects before submitting another operation.</p>}
       <button type='button' disabled={busy||!signedIn} onClick={reconcile}>Reconcile existing PAUSED objects</button>
@@ -168,7 +306,7 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
       {retryReceipt&&<div><p>No exact matching creative was found. One guarded retry is available only after fresh Meta validation passes. It reuses this campaign and ad set and remains PAUSED.</p>
         <label><input type='checkbox' checked={retryApproved} disabled={busy} onChange={e=>setRetryApproved(e.target.checked)}/>I approve one reconciled creative retry in PAUSED status.</label>
         <button type='button' disabled={busy||!retryApproved||!signedIn} onClick={retryCreative}>Retry reconciled creative — PAUSED</button></div>}
-      <label><input type='checkbox' checked={approved} disabled={busy||uncertain} onChange={e=>setApproved(e.target.checked)}/>I approve creating this reviewed campaign in PAUSED status.</label>
+      <label><input type='checkbox' checked={approved} disabled={!preview.canCreate||busy||uncertain} onChange={e=>setApproved(e.target.checked)}/>I approve creating this reviewed campaign in PAUSED status.</label>
       <button type='button' disabled={!preview.canCreate||!approved||busy||uncertain} onClick={create}>Create reviewed campaign — PAUSED</button>
       <details><summary>Plan and operation references</summary><p>Plan: <code>{preview.plan.planSha256}</code></p>{result&&Object.entries(result).map(([kind,id])=><p key={kind}>{kind}: {id}</p>)}</details>
     </div>}

@@ -4,11 +4,23 @@ import type {PilotScope} from './meta-pilot-ledger.ts';
 import {PilotReconciliationRequired} from './meta-pilot-ledger.ts';
 import type {createPausedCampaignService} from './meta-paused-campaign-service.ts';
 import type {createDemandCreativeReview} from './creative-review.ts';
+import type { KeyObject } from 'node:crypto';
+import { verifyExactOriginalJpgReview } from '../portfolio/content-jpg-reuse-review-verifier.ts';
+import { exactJpgReuse } from '../portfolio/content-jpg-reuse-review-contract.ts';
+import {registeredJpgReviewDraft,registeredJpgDraftAvailable} from './registered-jpg-review-draft.ts';
+import type {PreviewJournalReview} from './preview-journal-policy-review.ts';
+import {preparePausedCampaignPlan} from './meta-paused-campaign-plan.ts';
+import {createRegisteredRenditionReadback, reviewRegisteredOriginalJpgForPlan} from './registered-rendition-readback.ts';
 type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jwt:string)=>Promise<PilotScope>;
   readAcq?: (jwt: string, since: string, until: string) => Promise<AcqReport | null>;
   now?: () => number;
+  verifyReviewedMetaImage?:boolean;
+  registeredRenditionReview?:boolean;
+  jpgReviewOwnerKey?:()=>KeyObject|null;
+  authorizeJpgReview?:(jwt:string)=>Promise<PilotScope>;
+  inspectJournal?:(scope:PilotScope,hash:string)=>Promise<PreviewJournalReview|null>;
   creativeReview?:()=>ReturnType<typeof createDemandCreativeReview>|null;
-  service:(scope:PilotScope,reauthorize:()=>Promise<void>)=>ReturnType<typeof createPausedCampaignService>};
+  service:(scope:PilotScope,reauthorize:()=>Promise<void>,jwt:string)=>ReturnType<typeof createPausedCampaignService>};
 const headers={'Cache-Control':'private, no-store, max-age=0',Pragma:'no-cache',Vary:'Authorization','X-Content-Type-Options':'nosniff'};
 const json=(body:unknown,status:number)=>Response.json(body,{status,headers});
 async function body(request:Request){
@@ -38,7 +50,7 @@ export function createPausedCampaignHttpHandler(deps:Deps){
     const reauthorize=async()=>{const current=await deps.authorize(auth.slice(7));
       if(current.tenantId!==scope.tenantId||current.principalId!==scope.principalId)throw Error();};
     try{
-      if(request.method==='GET')return json(await deps.service(scope,reauthorize).readiness(),200);
+      if(request.method==='GET')return json(await deps.service(scope,reauthorize,auth.slice(7)).readiness(),200);
       let p:Record<string,unknown>;try{p=await body(request);}catch{return json({error:'Invalid campaign form.'},400);}
       if (p.action === 'review_acq_operation' || p.action === 'rehearse_acq_operation') {
         const confirm = p.action === 'rehearse_acq_operation';
@@ -62,6 +74,70 @@ export function createPausedCampaignHttpHandler(deps:Deps){
           return json({error:'The flight differs, settings are missing, or the review changed or expired. Refresh and review again.'},409);
         }
       }
+      if (p.action === 'review_registered_rendition' && deps.registeredRenditionReview) {
+        if (Object.keys(p).length !== 1) return json({error:'Invalid rendition review request.'},400);
+        // Same signed owner and Meta account as the rest of this protected Preview.
+        // The caller cannot provide any image reference, digest, URL, or approval.
+        const service=deps.service(scope,reauthorize,auth.slice(7));
+        const result=await createRegisteredRenditionReadback(deps.now??Date.now,
+          (ref,digest)=>service.matchReviewedImage(ref,digest))();
+        await reauthorize();
+        return json(result,200);
+      }
+      if(p.action==='load_registered_jpg_review_draft'&&deps.registeredRenditionReview){
+        if(Object.keys(p).length!==1||url.host!==exactJpgReuse.previewHost)
+          return json({error:'The original JPG review draft is unavailable here.'},400);
+        const now=(deps.now??Date.now)();
+        if(!registeredJpgDraftAvailable(now))
+          return json({error:'The original JPG review window ended.',code:'JPG_REVIEW_DRAFT_EXPIRED'},409);
+        const linked=await deps.authorizeJpgReview?.(auth.slice(7));
+        if(!linked||linked.tenantId!==scope.tenantId||linked.principalId!==scope.principalId)
+          return json({error:'The original JPG review draft is unavailable for this owner.'},403);
+        const plan=preparePausedCampaignPlan(scope,registeredJpgReviewDraft,14000,now);
+        if(plan.planSha256!==exactJpgReuse.planSha256||plan.accountId!==exactJpgReuse.accountId)
+          return json({error:'The registered review draft does not match.'},409);
+        await reauthorize();
+        return json({source:'BROS_REGISTERED_JPG_REVIEW_DRAFT',draft:registeredJpgReviewDraft,
+          planSha256:plan.planSha256,reviewOnly:true,campaignExecutionAllowed:false,spendAuthorized:false},200);
+      }
+      if(p.action==='verify_signed_original_jpg'&&deps.registeredRenditionReview){
+        if(Object.keys(p).length!==3||!Object.hasOwn(p,'draft')||typeof p.receipt!=='string'||p.receipt.length>4096)
+          return json({error:'Invalid signed JPG review request.'},400);
+        const key=deps.jpgReviewOwnerKey?.(), authorizeJpg=deps.authorizeJpgReview;
+        if(!key||!authorizeJpg)return json({error:'The registered CONTENT public key is unavailable.',code:'JPG_SIGNER_UNAVAILABLE'},503);
+        const now=deps.now??Date.now,raw=p.receipt;
+        const plan=preparePausedCampaignPlan(scope,p.draft,14000,now());
+        if(plan.planSha256!==exactJpgReuse.planSha256||plan.imageHash!==exactJpgReuse.imageHash||plan.accountId!==exactJpgReuse.accountId)
+          return json({error:'The exact plan did not match.'},409);
+        const sameScope=async()=>{
+          const linked=await authorizeJpg(auth.slice(7));
+          return linked.tenantId===scope.tenantId&&linked.principalId===scope.principalId;
+        };
+        // Metadata and signature must match before any read from Meta.
+        const check=(renditionVerified:boolean)=>verifyExactOriginalJpgReview(raw,{
+          environment:'preview',host:url.host,scope:{tenantId:scope.tenantId,reviewerId:scope.principalId},
+          ownerKey:key,now:now(),renditionVerified,
+        });
+        if(!await sameScope()||!check(true))return json({error:'Receipt or owner scope did not match.'},422);
+        const image=await reviewRegisteredOriginalJpgForPlan(plan,now,(ref,digest)=>
+          deps.service(scope,reauthorize,auth.slice(7)).matchReviewedImage(ref,digest));
+        if(!await sameScope())return json({error:'The reviewer session changed.'},422);
+        const verified=check(image?.state==='REVIEWED_META_RENDITION_MATCH');
+        if(!verified)return json({error:'Receipt or JPG rendition could not be verified.'},422);
+        return json({...verified,planSha256:plan.planSha256,creativeEvidenceOnly:true},200);
+      }
+      if (p.action === 'review_registered_jpg_plan' && deps.registeredRenditionReview) {
+        if(Object.keys(p).length!==2||!Object.hasOwn(p,'draft'))return json({error:'Invalid JPG plan review request.'},400);
+        const now=deps.now??Date.now;
+        let plan;
+        try {plan=preparePausedCampaignPlan(scope,p.draft,14000,now());}
+        catch {return json({error:'Exact JPG plan did not match.'},409);}
+        const packet=await reviewRegisteredOriginalJpgForPlan(plan,now,(ref,digest)=>
+          deps.service(scope,reauthorize,auth.slice(7)).matchReviewedImage(ref,digest));
+        if(!packet)return json({error:'Exact JPG plan did not match.'},409);
+        await reauthorize();
+        return json(packet,200);
+      }
       if (p.action === 'review_creative') {
         const id = /^[a-zA-Z0-9][a-zA-Z0-9:_-]{7,127}$/;
         if (Object.keys(p).length !== 4 || !Object.hasOwn(p, 'draft') ||
@@ -72,16 +148,26 @@ export function createPausedCampaignHttpHandler(deps:Deps){
         const review = deps.creativeReview?.();
         if (!review) return json({error:'Approved CONTENT source is unavailable.',code:'CONTENT_CREATIVE_REVIEW_UNAVAILABLE'},503);
         try {
-          return json(await review(scope, auth.slice(7), p.draft, {assetId:p.assetId,creativeVersion:p.creativeVersion}),200);
+          const reviewed=await review(scope, auth.slice(7), p.draft, {assetId:p.assetId,creativeVersion:p.creativeVersion});
+          if(!deps.verifyReviewedMetaImage)return json(reviewed,200);
+          const imageHash=(p.draft as {imageHash:string}).imageHash;
+          const metaImageMatch=await deps.service(scope,reauthorize,auth.slice(7)).matchReviewedImage(imageHash,reviewed.mediaSha256);
+          await reauthorize();
+          return json({...reviewed,metaImageMatch},200);
         } catch {
           return json({error:'Creative review could not be verified.',code:'CONTENT_CREATIVE_REVIEW_UNVERIFIED'},403);
         }
       }
-      const service=deps.service(scope,reauthorize);
+      if(typeof p.action!=='string'||!['verify_ledger','preview','reconcile','retry_creative','create_paused'].includes(p.action))
+        return json({error:'Explicit paused-only review and exact unchanged plan are required.'},400);
+      const service=deps.service(scope,reauthorize,auth.slice(7));
       if(p.action==='verify_ledger'&&Object.keys(p).length===1)return json(await service.verifyLedger(scope),200);
       if(p.action==='preview'&&Object.keys(p).length===2&&Object.hasOwn(p,'draft')){
         const preview=await service.preview(scope,p.draft);
-        return json(deps.providerActionsEnabled?.() ? preview : {...preview,canCreate:false,
+        const journalReview=deps.inspectJournal?await deps.inspectJournal(scope,preview.plan.planSha256):null;
+        if(journalReview)await reauthorize();
+        const reviewed=journalReview?{...preview,journalReview}:preview;
+        return json(deps.providerActionsEnabled?.() ? reviewed : {...reviewed,canCreate:false,
           blockers:[...preview.blockers,'LIVE_ACCEPTANCE_LOCKED']},200);
       }
       if(p.action==='reconcile'&&Object.keys(p).length===4&&Object.hasOwn(p,'draft')&&

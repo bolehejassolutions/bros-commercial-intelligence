@@ -1,4 +1,4 @@
-import {inspectMetaConnection} from '../marketing-operator/meta-connection.ts';
+import {inspectMetaConnection,type MetaApplication} from '../marketing-operator/meta-connection.ts';
 import {pilotMetaConfiguration} from './meta-pilot-environment.ts';
 import {createPausedCampaignProvider} from './meta-paused-campaign-provider.ts';
 import {demandCampaignBudgetCap,preparePausedCampaignPlan,restorePausedCampaignPlan,type PausedCampaignPlan} from './meta-paused-campaign-plan.ts';
@@ -11,17 +11,19 @@ const steps=['campaign','adset','creative_a','ad_a'] as const;
 type CreativeIntake=Awaited<ReturnType<ReturnType<typeof createDemandCreativeAdmission>>>;
 type VerifiedCreativePlan=Readonly<{intake:CreativeIntake;reviewDigest:string;
   planSha256:string;accountId:string;imageHash:string}>;
-type Deps={environment:NodeJS.ProcessEnv;ledger:(scope:PilotScope,sha:string)=>ReturnType<typeof createPilotLedger>;
+type Deps={environment:NodeJS.ProcessEnv;application?:MetaApplication;ledger:(scope:PilotScope,sha:string)=>Pick<ReturnType<typeof createPilotLedger>,'perform'|'snapshot'|'recoveryState'|'confirmRecovered'>;
   reauthorize:()=>Promise<void>;now:()=>number;transport?:typeof fetch;verifyLedger?:(scope:PilotScope)=>Promise<unknown>;
   /** Trusted server adapter: perform fresh immutable CONTENT admission and verify authoritative
    * evidence binding the approved copy and original media to this exact plan and Meta account image.
    * An image-library hash, caller assertion, or unsigned review digest alone is insufficient.
    */
+  journalProbeOnly?:boolean;
+  singlePlanJournalOnly?:boolean;
   verifyCreativeForPlan?:(scope:PilotScope,plan:PausedCampaignPlan)=>Promise<VerifiedCreativePlan|null>};
 export function createPausedCampaignService(deps:Deps){
-  const config=pilotMetaConfiguration(deps.environment),env=config.environment;
+  const config=pilotMetaConfiguration(deps.environment,deps.application),env=config.environment;
   const cap=()=>demandCampaignBudgetCap(env);
-  const flags=()=>({enabled:env.BROS_DEMAND_META_PAUSED_CREATE==='operator-approved-v1',
+  const flags=()=>({enabled:!deps.journalProbeOnly&&env.BROS_DEMAND_META_PAUSED_CREATE==='operator-approved-v1',
     ledger:env.BROS_DEMAND_META_CREATOR_LEDGER==='reviewed-v1'});
   // The operator's submitted digest confirms the reviewed inputs. New provider
   // POSTs also require that exact tenant-bound digest in server configuration.
@@ -52,13 +54,21 @@ export function createPausedCampaignService(deps:Deps){
       return plan;
     }
   }
-  async function provider(){
-    if(config.managementCredentialConflict)throw Error('MANAGEMENT_CREDENTIAL_CONFLICT');
-    const status=await inspectMetaConnection('write',env,deps.transport,deps.now());
-    if(status.status!=='READY'||!env.META_ADS_MANAGEMENT_TOKEN||!env.META_APP_SECRET)throw Error('META_MANAGEMENT_CONNECTION_NOT_VERIFIED');
+  const inspectConnection=()=>inspectMetaConnection('write',env,deps.transport,deps.now(),deps.application);
+  function connectedProvider(){
+    if(!env.META_ADS_MANAGEMENT_TOKEN||!env.META_APP_SECRET)throw Error('META_MANAGEMENT_CONNECTION_NOT_VERIFIED');
     return createPausedCampaignProvider(env.META_ADS_MANAGEMENT_TOKEN,env.META_APP_SECRET,deps.transport);
   }
+  async function provider(){
+    if(config.managementCredentialConflict)throw Error('MANAGEMENT_CREDENTIAL_CONFLICT');
+    if((await inspectConnection()).status!=='READY')throw Error('META_MANAGEMENT_CONNECTION_NOT_VERIFIED');
+    return connectedProvider();
+  }
   return {
+    matchReviewedImage:async(imageHash:string,mediaSha256:string)=>{
+      try{await deps.reauthorize();const result=await (await provider()).matchImage(imageHash,mediaSha256);
+        await deps.reauthorize();return result;}catch{return 'UNVERIFIED' as const;}
+    },
     reconcile:async(scope:PilotScope,draft:unknown,expectedHash:string,authorization:string)=>{
       const f=flags();if(!f.enabled||!f.ledger||authorization!=='RECONCILE_PAUSED_ONLY')throw Error('PAUSED_RECOVERY_NOT_AUTHORIZED');
       const plan=await planFor(scope,draft);
@@ -74,7 +84,7 @@ export function createPausedCampaignService(deps:Deps){
         discovery=await p.discoverPending(plan,state.confirmed,step as 'creative_a'|'ad_a');
         if(discovery.status!=='EXACT_MATCH'){
           let validation;
-          if(step==='creative_a'&&discovery.status==='NO_MATCH'&&ownerApproved(plan.planSha256)&&
+          if(!deps.singlePlanJournalOnly&&step==='creative_a'&&discovery.status==='NO_MATCH'&&ownerApproved(plan.planSha256)&&
              await creativeApproved(scope,plan)){
             await deps.reauthorize();
             validation=await p.validateCreative(plan,identities);
@@ -88,7 +98,7 @@ export function createPausedCampaignService(deps:Deps){
             canContinue:false,activationAvailable:false,spendAuthorized:false};
         }
         const objectId=discovery.candidates[0].objectId;
-        if(step==='creative_a'){
+        if(step==='creative_a'&&!deps.singlePlanJournalOnly){
           const retry=deps.ledger(scope,creativeRetryNamespace(plan.planSha256)),retryState=await retry.recoveryState();
           if(retryState.pending.length===1&&retryState.pending[0]==='creative_a')await retry.confirmRecovered('creative_a',objectId,
             async()=>{await deps.reauthorize();await p.verify(plan,{...state.confirmed,creative_a:{id:objectId}},identities);});
@@ -107,7 +117,7 @@ export function createPausedCampaignService(deps:Deps){
         activationAvailable:false,spendAuthorized:false};
     },
     retryCreative:async(scope:PilotScope,draft:unknown,expectedHash:string,receipt:string,authorization:string)=>{
-      const f=flags();if(!f.enabled||!f.ledger||authorization!=='RETRY_RECONCILED_PAUSED_CREATIVE')throw Error('PAUSED_RETRY_NOT_AUTHORIZED');
+      const f=flags();if(deps.singlePlanJournalOnly||!f.enabled||!f.ledger||authorization!=='RETRY_RECONCILED_PAUSED_CREATIVE')throw Error('PAUSED_RETRY_NOT_AUTHORIZED');
       const plan=await planFor(scope,draft);if(plan.planSha256!==expectedHash)throw Error('PLAN_CHANGED_REVIEW_AGAIN');
       if(!ownerApproved(plan.planSha256))throw Error('PAUSED_PLAN_OWNER_APPROVAL_REQUIRED');
       verifyCreativeRecovery(scope,plan.planSha256,receipt,env.META_APP_SECRET||'',deps.now());
@@ -150,10 +160,14 @@ export function createPausedCampaignService(deps:Deps){
     readiness:async()=>{
       const f=flags(),missing=[...(!f.enabled?['PAUSED_CREATION_NOT_ENABLED']:[]),...(!f.ledger?['CREATOR_LEDGER_NOT_REVIEWED']:[])];
       if(!deps.verifyCreativeForPlan)missing.push(creativeBlocker);
-      let images:{items:{hash:string;name:string}[];partial:boolean}|null=null,connectionVerified=false;
-      try{images=await(await provider()).images();connectionVerified=true;}catch{missing.push('META_MANAGEMENT_OR_IMAGE_LIBRARY_UNVERIFIED');}
+      const connection=config.managementCredentialConflict ? null : await inspectConnection();
+      const connectionVerified=connection?.status==='READY';
+      let images:{items:{hash:string;name:string}[];partial:boolean}|null=null;
+      if(connectionVerified){try{images=await connectedProvider().images();}catch{/* separate from connection */}}
+      if(!connectionVerified||!images)missing.push('META_MANAGEMENT_OR_IMAGE_LIBRARY_UNVERIFIED');
       return {source:'BROS_DEMAND_PAUSED_CREATOR',maximumBudgetMinor:cap(),currency:'MYR',missing,
-        images,connectionVerified,activationAvailable:false};
+        images,connectionVerified,connectionReason:connection?.reason??'META_MANAGEMENT_TOKEN_CONFIGURATION_CONFLICT',
+        connectionPhase:connection?.providerFailure?.phase??null,activationAvailable:false};
     },
     preview:async(scope:PilotScope,draft:unknown)=>{
       const plan=await planFor(scope,draft),f=flags();
@@ -162,7 +176,8 @@ export function createPausedCampaignService(deps:Deps){
       if(!await creativeApproved(scope,plan))blockers.push(creativeBlocker);
       let snapshot={},providerVerified=false;
       try{const p=await provider();await p.inputReadback(plan);providerVerified=true;}catch{blockers.push('META_ACCOUNT_IMAGE_OR_IDENTITIES_UNVERIFIED');}
-      if(f.ledger)try{snapshot=await deps.ledger(scope,plan.planSha256).snapshot();}catch{blockers.push('LEDGER_UNAVAILABLE_OR_RECONCILIATION_REQUIRED');}
+      if(deps.journalProbeOnly)blockers.push('DURABLE_JOURNAL_NOT_ENABLED');
+      else if(f.ledger)try{snapshot=await deps.ledger(scope,plan.planSha256).snapshot();}catch{blockers.push('LEDGER_UNAVAILABLE_OR_RECONCILIATION_REQUIRED');}
       return {source:'BROS_DEMAND_PAUSED_CREATOR',plan,blockers,providerVerified,existingSteps:Object.keys(snapshot).length,
         canCreate:blockers.length===0,activationAvailable:false};
     },
