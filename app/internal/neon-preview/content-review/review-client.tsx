@@ -6,6 +6,8 @@ import {requestNeonPreviewToken,requestNeonPreviewSession} from '@/lib/bci/neon-
 import {createContentReviewerKey,signContentReviewDecision,SCRIPT_REVIEW_CHECKS,type ContentReviewerKey} from '@/lib/portfolio/content-review-signing';
 import {prepareContentDemandBridgeUrl} from '@/lib/portfolio/content-demand-bridge-link';
 import DemandReuse from './demand-reuse';
+import OriginalJpgReview from './original-jpg-review';
+import type {JpgReuseScope} from '@/lib/portfolio/content-jpg-reuse-review-contract';
 import {DEMAND_META_PREVIEW_BRANCH} from '@/lib/demand/meta-preview-ui-gate';
 type Json=Record<string,unknown>;
 type QueueState='loading'|'sign-in'|'session-unavailable'|'queue-unavailable'|'ready';
@@ -16,7 +18,7 @@ const queueMessages:Record<Exclude<QueueState,'loading'|'ready'>,string>={
   'session-unavailable':'Sesi BROS tidak dapat disahkan sekarang. Cuba semak semula.',
   'queue-unavailable':'Sesi BROS aktif, tetapi akses kepada pek kandungan tidak dapat disahkan. Cuba semak semula.',
 };
-type Setup={ready:boolean;missing:string[];registeredKeyIds:string[];demandReuseAvailable?:boolean};
+type Setup={ready:boolean;missing:string[];registeredKeyIds:string[];demandReuseAvailable?:boolean;jpgReviewKeyId?:string};
 type Pack={title:string;envelope:Json;handoff:Json;images:string[];reviewerSubject:string;setup:Setup};
 const email='rasymokh@gmail.com';
 const authBase='https://ep-fancy-queen-b30g0cjn.neonauth.c-4.ap-southeast-1.aws.neon.tech/bros_intelligence_dev/auth';
@@ -56,6 +58,7 @@ export default function ContentReview({demandReuseOnly=false}:{demandReuseOnly?:
   const branch=demandReuseOnly?DEMAND_META_PREVIEW_BRANCH:'feat/neon-bci-dev-ledger-20261025';
   const [queueState,setQueueState]=useState<QueueState>('loading');
   const [queueAttempt,setQueueAttempt]=useState(0);
+  const [jpgScope,setJpgScope]=useState<JpgReuseScope|null>(null);
   const [sources,setSources]=useState<{proofEnvelopeId:string;title:string}[]>([]);
   const [pack,setPack]=useState<Pack|null>(null),[key,setKey]=useState<ContentReviewerKey|null>(null);
   const [setup,setSetup]=useState<Setup|null>(null),[checked,setChecked]=useState<string[]>([]);
@@ -82,7 +85,7 @@ export default function ContentReview({demandReuseOnly=false}:{demandReuseOnly?:
     Promise.all([get('/api/internal/neon-content-review'),keyStore('read').catch(()=>null)]).then(([data,saved])=>{
       if(!active)return;
       if(!Array.isArray(data?.sources)||!data.setup)throw Error();
-      setSources(data.sources);setSetup(data.setup);setKey(saved);setQueueState('ready');
+      setSources(data.sources);setSetup(data.setup);setKey(saved);setJpgScope(data.jpgReviewScope??null);setQueueState('ready');
       setMessage(data.sources.length?'Pilih pek untuk menyemak skrip dan imej asal.':'Belum ada pek kandungan dalam skop ini.');
     }).catch(error=>{
       if(!active)return;
@@ -190,6 +193,8 @@ export default function ContentReview({demandReuseOnly=false}:{demandReuseOnly?:
         <header className="heading-block">
           <p className="eyebrow">CREATIVE REVIEW / 01</p>
           <h1>Kandungan yang jelas.<br/>Semakan yang teratur.</h1>
+          {demandReuseOnly&&queueState==='ready'&&jpgScope&&setup?.jpgReviewKeyId&&
+            <OriginalJpgReview scope={jpgScope} reviewerKey={key?.keyId===setup.jpgReviewKeyId?key:null}/>}
           <p className="lede">{demandReuseOnly?'Pilih satu imej asal dan tandatangani kelulusan semakan dalaman untuk BROS DEMAND.':'Semak visual, skrip, kapsyen dan destinasi dalam satu ruang. Ini aliran semakan editorial dalaman, bukan sistem penjanaan visual AI komersial yang telah disahkan.'}</p>
         </header>
         <p role="status" aria-live="polite" className="notice">{message}</p>

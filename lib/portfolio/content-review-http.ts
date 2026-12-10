@@ -1,7 +1,7 @@
 type Scope = Readonly<{ tenantId: string; principalId: string; product: "content" }>;
 type Sources = ReturnType<typeof import("./content-review-source.mjs").createContentReviewSourceStore>;
 type Mode = "content" | "demand-reuse";
-type Setup = Readonly<{ ready: boolean; missing: string[]; registeredKeyIds: string[]; demandReuseAvailable: boolean }>;
+type Setup = Readonly<{ ready: boolean; missing: string[]; registeredKeyIds: string[]; demandReuseAvailable: boolean; jpgReviewKeyId?: string }>;
 type Dependencies = Readonly<{
   mode: () => Mode | null;
   authorize: (jwt: string, mode: Mode) => Promise<Scope>;
@@ -42,7 +42,10 @@ export function createContentReviewReadHandler(deps: Dependencies) {
         title: source.title, envelope: source.envelope, handoff: source.handoff,
         images: source.mediaBytes.map(bytes => "data:image/png;base64," + Buffer.from(bytes).toString("base64")),
       };
-      return json({ ...body, reviewerSubject: scope.principalId, setup: deps.setup(mode), providerSent: false }, 200);
+      const setup=deps.setup(mode);
+      const jpgReviewScope=mode==='demand-reuse'&&proof===null&&setup.jpgReviewKeyId?
+        {tenantId:scope.tenantId,reviewerId:scope.principalId}:undefined;
+      return json({ ...body, reviewerSubject: scope.principalId, setup, jpgReviewScope, providerSent: false }, 200);
     } catch {
       return json({ error: "Content review could not be confirmed. Sign in and try again." }, 403);
     }

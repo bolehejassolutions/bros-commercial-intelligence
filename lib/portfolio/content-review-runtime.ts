@@ -55,7 +55,11 @@ export const handleContentReviewRead=createContentReviewReadHandler({
   sources,
   setup:mode=>{
     const registeredKeyIds=Object.keys(JSON.parse((mode==='demand-reuse'?contentReviewOwnerPems(process.env):process.env.BCI_NEON_DEV_CONTENT_REVIEW_PUBLIC_KEYS)||'{}'));
-    if(mode==='demand-reuse')return {ready:false,missing:[],registeredKeyIds,demandReuseAvailable:true};
+    if(mode==='demand-reuse'){
+      const keyId=JSON.parse(process.env.BROS_DEMAND_PREVIEW_REVIEWER_PUBLIC_KEY||'{}').keyId;
+      const jpgReviewKeyId=typeof keyId==='string'&&registeredKeyIds.includes(keyId)?keyId:undefined;
+      return {ready:false,missing:[],registeredKeyIds,demandReuseAvailable:true,jpgReviewKeyId};
+    }
     const missing=[
       ...(process.env.BCI_NEON_DEV_CONTENT_APPROVALS!=='enabled'?['APPROVAL_RUNTIME_NOT_ENABLED']:[]),
       ...(!process.env.BCI_NEON_DEV_CONTENT_ISSUER_DATABASE_URL?['RESTRICTED_ISSUER_CONNECTION_MISSING']:[]),
