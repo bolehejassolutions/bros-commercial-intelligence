@@ -8,7 +8,6 @@ type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jw
   readAcq?: (jwt: string, since: string, until: string) => Promise<AcqReport | null>;
   now?: () => number;
   verifyReviewedMetaImage?:boolean;
-  registeredImageReview?:Readonly<{imageHash:string;referenceSha256:string;expiresAt:number}>;
   creativeReview?:()=>ReturnType<typeof createDemandCreativeReview>|null;
   service:(scope:PilotScope,reauthorize:()=>Promise<void>,jwt:string)=>ReturnType<typeof createPausedCampaignService>};
 const headers={'Cache-Control':'private, no-store, max-age=0',Pragma:'no-cache',Vary:'Authorization','X-Content-Type-Options':'nosniff'};
@@ -64,14 +63,6 @@ export function createPausedCampaignHttpHandler(deps:Deps){
           return json({error:'The flight differs, settings are missing, or the review changed or expired. Refresh and review again.'},409);
         }
       }
-      if(p.action==='review_registered_creative_b'&&Object.keys(p).length===1){
-        const record=deps.registeredImageReview;
-        if(!record||(deps.now??Date.now)()>=record.expiresAt)return json({error:'Requested archived comparison is unavailable.'},404);
-        const metaImageMatch=await deps.service(scope,reauthorize,auth.slice(7)).matchReviewedImage(record.imageHash,record.referenceSha256);
-        await reauthorize();
-        return json({source:'BROS_DEMAND_ARCHIVED_B_REFERENCE',metaImageMatch,contentApprovalVerified:false,
-          metaUploadAllowed:false,campaignExecutionAllowed:false},200);
-      }
       if (p.action === 'review_creative') {
         const id = /^[a-zA-Z0-9][a-zA-Z0-9:_-]{7,127}$/;
         if (Object.keys(p).length !== 4 || !Object.hasOwn(p, 'draft') ||
@@ -92,6 +83,8 @@ export function createPausedCampaignHttpHandler(deps:Deps){
           return json({error:'Creative review could not be verified.',code:'CONTENT_CREATIVE_REVIEW_UNVERIFIED'},403);
         }
       }
+      if(typeof p.action!=='string'||!['verify_ledger','preview','reconcile','retry_creative','create_paused'].includes(p.action))
+        return json({error:'Explicit paused-only review and exact unchanged plan are required.'},400);
       const service=deps.service(scope,reauthorize,auth.slice(7));
       if(p.action==='verify_ledger'&&Object.keys(p).length===1)return json(await service.verifyLedger(scope),200);
       if(p.action==='preview'&&Object.keys(p).length===2&&Object.hasOwn(p,'draft')){

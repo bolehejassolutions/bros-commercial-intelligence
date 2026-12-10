@@ -1,7 +1,7 @@
 'use client';
 import {useState} from 'react';
 import type {PausedCampaignPlan} from '@/lib/demand/meta-paused-campaign-plan';
-import {pausedPlanReviewPacket,PAUSED_PLAN_TARGET} from '@/lib/demand/paused-plan-review-packet';
+import {serializePausedPlanReviewPacket,PAUSED_PLAN_TARGET} from '@/lib/demand/paused-plan-review-packet';
 type Draft={name:string;budgetMinor:number;durationDays:number;startTime:string;landingUrl:string;
   primaryText:string;headline:string;description:string;imageHash:string};
 type Preview={plan:PausedCampaignPlan;blockers:string[];providerVerified:boolean;canCreate:boolean;existingSteps:number};
@@ -18,7 +18,7 @@ const blockers:Record<string,string>={PAUSED_CREATION_NOT_ENABLED:'Paused campai
   LIVE_ACCEPTANCE_LOCKED:'Meta actions are locked in this Preview.',
   DURABLE_JOURNAL_NOT_ENABLED:'The journal passed a rollback test only. Recording real campaign actions is not enabled.',
   LEDGER_UNAVAILABLE_OR_RECONCILIATION_REQUIRED:'The campaign journal is unavailable or an earlier operation needs reconciliation.'};
-export default function PausedCampaignCreator({getToken,signedIn,onSessionExpired,archivedBReview=false}:{archivedBReview?:boolean;getToken:()=>Promise<string>;signedIn:boolean;onSessionExpired:()=>void}){
+export default function PausedCampaignCreator({getToken,signedIn,onSessionExpired}:{getToken:()=>Promise<string>;signedIn:boolean;onSessionExpired:()=>void}){
   const [name,setName]=useState(''),[budget,setBudget]=useState('140.00'),[days,setDays]=useState(7);
   const [start,setStart]=useState(new Date(Date.now()+9*3600000).toISOString().slice(0,16));
   const [url,setUrl]=useState('https://bros.bolehejas.com/'),[text,setText]=useState(''),[headline,setHeadline]=useState(''),[description,setDescription]=useState('');
@@ -32,6 +32,8 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
   const [reviewImageHash,setReviewImageHash]=useState('');
   const [creativeReview,setCreativeReview]=useState<CreativeReview|null>(null);
   const [creativeNotice,setCreativeNotice]=useState('');
+  const [packetNotice,setPacketNotice]=useState('');
+  const packetJson=preview?serializePausedPlanReviewPacket(preview.plan,preview.blockers):'';
   async function request(payload?:unknown){
     const jwt=await getToken();const r=await fetch(endpoint,{method:payload?'POST':'GET',cache:'no-store',credentials:'same-origin',redirect:'error',
       headers:{Authorization:'Bearer '+jwt,...(payload?{'Content-Type':'application/json'}:{})},
@@ -45,7 +47,7 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
       'An operation may have committed. Reconcile the saved plan reference before retrying.':'Action blocked. Check the form, connection and setup.');}return data;
   }
   function clearCreativeReview(){setCreativeReview(null);setCreativeNotice('');}
-  function changed(){setPreview(null);setApproved(false);setResult(null);setUncertain(false);setRetryReceipt(null);setRetryApproved(false);clearCreativeReview();}
+  function changed(){setPacketNotice('');setPreview(null);setApproved(false);setResult(null);setUncertain(false);setRetryReceipt(null);setRetryApproved(false);clearCreativeReview();}
   function draft(imageHash=image):Draft{
     const m=budget.trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);if(!m)throw Error('Enter a MYR amount with up to two decimal places.');
     const minor=Number(m[1])*100+Number((m[2]||'').padEnd(2,'0'));
@@ -67,7 +69,7 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
     setNotice(data.images&&ledger.status==='VERIFIED_PASS'&&ledger.probeRolledBack===true?
       'Meta connection and image library verified. Campaign journal verified; test record rolled back.':'Setup could not be fully confirmed.');}
     catch(e){setNotice(e instanceof Error?e.message:'Connection unavailable.');}finally{setBusy(false);}}
-  async function review(){if(busy)return;setBusy(true);setApproved(false);setResult(null);
+  async function review(){if(busy)return;setPacketNotice('');setBusy(true);setApproved(false);setResult(null);
     try{const data=await request({action:'preview',draft:draft()});
       if(data.source!=='BROS_DEMAND_PAUSED_CREATOR'||data.activationAvailable!==false)throw Error('Unexpected review response.');
       setPreview(data);setUncertain(!!localStorage.getItem('bros-demand-paused:'+data.plan.planSha256));
@@ -75,22 +77,15 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
     catch(e){setPreview(null);setNotice(e instanceof Error?e.message:'Review unavailable.');}finally{setBusy(false);}}
   function downloadReview(){
     if(!preview||busy)return;
-    const packet=pausedPlanReviewPacket(preview.plan,preview.blockers);
-    const url=URL.createObjectURL(new Blob([JSON.stringify(packet,null,2)+'\n'],{type:'application/json'}));
+    const url=URL.createObjectURL(new Blob([packetJson],{type:'application/json'}));
     const anchor=document.createElement('a');anchor.href=url;
-    anchor.download='bros-demand-review-'+packet.reference.slice(0,12)+'.json';
+    anchor.download='bros-demand-review-'+preview.plan.planSha256.slice(0,12)+'.json';
     document.body.appendChild(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
   }
-  async function reviewRegisteredB(){
-    if(busy||!signedIn)return;
-    setBusy(true);setCreativeReview(null);setCreativeNotice('Comparing only the registered Kreatif B image.');
-    try{
-      const r=await request({action:'review_registered_creative_b'});
-      if(r.source!=='BROS_DEMAND_ARCHIVED_B_REFERENCE'||r.contentApprovalVerified!==false||r.metaUploadAllowed!==false||r.campaignExecutionAllowed!==false)throw Error();
-      setCreativeNotice(r.metaImageMatch==='EXACT_BYTES'?'Kreatif B matches the archived file fingerprint. No CONTENT or campaign approval was issued.':
-        r.metaImageMatch==='DIFFERENT_BYTES'?'Kreatif B on Meta differs byte for byte from the archived file. No CONTENT or campaign approval was issued.':
-        'Meta did not provide verifiable image bytes for Kreatif B. No match was certified.');
-    }catch{setCreativeNotice('Kreatif B archive comparison is unavailable.');}finally{setBusy(false);}
+  async function copyReview(){
+    if(!packetJson||busy)return;
+    try{await navigator.clipboard.writeText(packetJson);setPacketNotice('Review JSON copied. No campaign was changed.');}
+    catch{setPacketNotice('Clipboard unavailable. Select and copy the JSON below.');}
   }
   async function reviewCreative(){
     if(busy||!signedIn)return;
@@ -176,7 +171,6 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
     <button type='button' disabled={!signedIn||busy||!image||!name||!text||!headline} onClick={review}>Review exact campaign plan</button>
     {signedIn&&<fieldset>
       <legend>Verify an approved CONTENT original</legend>
-      {archivedBReview&&<button type='button' disabled={busy} onClick={reviewRegisteredB}>Compare archived Kreatif B</button>}
       <label>CONTENT asset ID<input value={assetId} maxLength={128} disabled={busy}
         onChange={e=>{clearCreativeReview();setAssetId(e.target.value);}}/></label>
       <label>CONTENT asset version<input value={creativeVersion} maxLength={128} disabled={busy}
@@ -207,6 +201,11 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
           <dt>Call to action</dt><dd>{PAUSED_PLAN_TARGET.cta}</dd></dl>
       </details>
       <button type='button' disabled={busy} onClick={downloadReview}>Download review only (JSON)</button>
+      <details><summary>View or copy review JSON</summary>
+        <label>Review JSON<textarea readOnly value={packetJson} rows={8} onFocus={e=>e.currentTarget.select()} /></label>
+        <button type='button' disabled={busy} onClick={copyReview}>Copy review JSON</button>
+        {packetNotice&&<p role='status'>{packetNotice}</p>}
+      </details>
       <p>This file is for review only. It does not approve or create a campaign.</p>
       {preview.blockers.length>0&&<ul>{preview.blockers.map(x=><li key={x}>{blockers[x]||'A setup requirement remains unverified.'}</li>)}</ul>}
       {uncertain&&<p>A submission already exists for this plan. Reconcile its recorded objects before submitting another operation.</p>}

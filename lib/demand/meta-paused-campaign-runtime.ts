@@ -27,10 +27,6 @@ export function createDemandPausedCampaignRuntimeHandler(runtime:CampaignRuntime
     enabled:runtime.enabled, providerActionsEnabled:runtime.providerActionsEnabled,
     authorize:runtime.authorize, creativeReview:()=>source()?.review??null, readAcq,
     verifyReviewedMetaImage:standalone,
-    // One owner-approved read-only comparison. Historical SHA is not a CONTENT grant.
-    registeredImageReview:standalone?{imageHash:'ccfc4df81ba563b0c8e1a1bb917f001c',
-      referenceSha256:'37845fa92439901e418623d09f9f9da32738a9ed25a6b8680210670c574018c7',
-      expiresAt:Date.parse('2026-12-11T00:00:00Z')}:undefined,
     service:(_scope,reauthorize,jwt)=>createPausedCampaignService({
       environment:process.env,application:standalone ? 'demand' : 'bci',reauthorize,now:Date.now,
       verifyLedger:runtime.verifyCampaignLedger,journalProbeOnly:standalone,

@@ -18,3 +18,7 @@ export function pausedPlanReviewPacket(plan:PausedCampaignPlan,blockers:readonly
     blockers:[...new Set(blockers)],
   } as const;
 }
+
+export function serializePausedPlanReviewPacket(plan:PausedCampaignPlan,blockers:readonly string[]) {
+  return JSON.stringify(pausedPlanReviewPacket(plan,blockers),null,2)+"\n";
+}

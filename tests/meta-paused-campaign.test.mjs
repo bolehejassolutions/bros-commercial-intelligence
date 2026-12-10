@@ -401,9 +401,9 @@ test('renewed proof cannot bypass an already-uncertain single recovery attempt (
   assert.equal(creationPosts(f),before+1);
 });
 test("review-only export preserves the exact inputs without including action authority",async()=>{
-  const {pausedPlanReviewPacket,PAUSED_PLAN_TARGET}=await import('../lib/demand/paused-plan-review-packet.ts');
+  const {pausedPlanReviewPacket,serializePausedPlanReviewPacket,PAUSED_PLAN_TARGET}=await import('../lib/demand/paused-plan-review-packet.ts');
   const p=preparePausedCampaignPlan(scope,draft(),14000,now);
-  const receipt=JSON.parse(JSON.stringify(pausedPlanReviewPacket({...p,token:"not-projectable",ownerApproval:"not-projectable"},["LIVE_ACCEPTANCE_LOCKED"])));
+  const receipt=JSON.parse(serializePausedPlanReviewPacket({...p,token:"not-projectable",ownerApproval:"not-projectable"},["LIVE_ACCEPTANCE_LOCKED"]));
   assert.equal(receipt.reference,p.planSha256);
   assert.equal(receipt.stateIfCreated,"PAUSED");
   assert.equal(receipt.creative.primaryText,p.primaryText);
