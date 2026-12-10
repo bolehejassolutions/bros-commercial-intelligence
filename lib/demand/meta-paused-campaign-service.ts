@@ -17,11 +17,12 @@ type Deps={environment:NodeJS.ProcessEnv;application?:MetaApplication;ledger:(sc
    * evidence binding the approved copy and original media to this exact plan and Meta account image.
    * An image-library hash, caller assertion, or unsigned review digest alone is insufficient.
    */
+  journalProbeOnly?:boolean;
   verifyCreativeForPlan?:(scope:PilotScope,plan:PausedCampaignPlan)=>Promise<VerifiedCreativePlan|null>};
 export function createPausedCampaignService(deps:Deps){
   const config=pilotMetaConfiguration(deps.environment,deps.application),env=config.environment;
   const cap=()=>demandCampaignBudgetCap(env);
-  const flags=()=>({enabled:env.BROS_DEMAND_META_PAUSED_CREATE==='operator-approved-v1',
+  const flags=()=>({enabled:!deps.journalProbeOnly&&env.BROS_DEMAND_META_PAUSED_CREATE==='operator-approved-v1',
     ledger:env.BROS_DEMAND_META_CREATOR_LEDGER==='reviewed-v1'});
   // The operator's submitted digest confirms the reviewed inputs. New provider
   // POSTs also require that exact tenant-bound digest in server configuration.
@@ -174,7 +175,8 @@ export function createPausedCampaignService(deps:Deps){
       if(!await creativeApproved(scope,plan))blockers.push(creativeBlocker);
       let snapshot={},providerVerified=false;
       try{const p=await provider();await p.inputReadback(plan);providerVerified=true;}catch{blockers.push('META_ACCOUNT_IMAGE_OR_IDENTITIES_UNVERIFIED');}
-      if(f.ledger)try{snapshot=await deps.ledger(scope,plan.planSha256).snapshot();}catch{blockers.push('LEDGER_UNAVAILABLE_OR_RECONCILIATION_REQUIRED');}
+      if(deps.journalProbeOnly)blockers.push('DURABLE_JOURNAL_NOT_ENABLED');
+      else if(f.ledger)try{snapshot=await deps.ledger(scope,plan.planSha256).snapshot();}catch{blockers.push('LEDGER_UNAVAILABLE_OR_RECONCILIATION_REQUIRED');}
       return {source:'BROS_DEMAND_PAUSED_CREATOR',plan,blockers,providerVerified,existingSteps:Object.keys(snapshot).length,
         canCreate:blockers.length===0,activationAvailable:false};
     },

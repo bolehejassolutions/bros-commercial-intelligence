@@ -400,3 +400,35 @@ test('renewed proof cannot bypass an already-uncertain single recovery attempt (
   await assert.rejects(f.service.retryCreative(scope,draft(),p.planSha256,renewed.recoveryReceipt,'RETRY_RECONCILED_PAUSED_CREATIVE'),PilotReconciliationRequired);
   assert.equal(creationPosts(f),before+1);
 });
+test("review-only export preserves the exact inputs without including action authority",async()=>{
+  const {pausedPlanReviewPacket,PAUSED_PLAN_TARGET}=await import('../lib/demand/paused-plan-review-packet.ts');
+  const p=preparePausedCampaignPlan(scope,draft(),14000,now);
+  const receipt=JSON.parse(JSON.stringify(pausedPlanReviewPacket({...p,token:"not-projectable",ownerApproval:"not-projectable"},["LIVE_ACCEPTANCE_LOCKED"])));
+  assert.equal(receipt.reference,p.planSha256);
+  assert.equal(receipt.stateIfCreated,"PAUSED");
+  assert.equal(receipt.creative.primaryText,p.primaryText);
+  assert.equal(receipt.creative.destination,p.landingUrl);
+  assert.equal(receipt.schedule.end,p.endTime);
+  assert.equal(receipt.budget.lifetimeMinor,p.budgetMinor);
+  assert.equal(receipt.reviewOnly,true);
+  assert.deepEqual([receipt.creationAuthorized,receipt.activationAuthorized,receipt.spendAuthorized],[false,false,false]);
+  assert.ok(!JSON.stringify(receipt).includes("not-projectable"));
+  assert.throws(()=>pausedPlanReviewPacket({...p,status:"ACTIVE"},[]));
+  const body=pausedCampaignBodies(p,identities).adset("90000000000001");
+  assert.deepEqual(body.targeting.geo_locations.countries,[PAUSED_PLAN_TARGET.country]);
+  assert.equal(body.targeting.age_min,PAUSED_PLAN_TARGET.ageMin);
+  assert.equal(body.targeting.age_max,PAUSED_PLAN_TARGET.ageMax);
+});
+test("rollback-only Preview can review but cannot claim a durable journal or issue Meta POSTs",async()=>{
+  const f=fixture();
+  const service=createPausedCampaignService({environment:f.env,transport:f.transport,
+    journalProbeOnly:true,ledger:()=>assert.fail("draft review must not use probe journal as a real ledger"),
+    now:()=>now,reauthorize:async()=>{},verifyCreativeForPlan:verifyMockCreativePlan});
+  const p=await service.preview(scope,draft());
+  assert.equal(p.providerVerified,true);
+  assert.equal(p.canCreate,false);
+  assert.ok(p.blockers.includes("DURABLE_JOURNAL_NOT_ENABLED"));
+  assert.ok(!p.blockers.includes("LEDGER_UNAVAILABLE_OR_RECONCILIATION_REQUIRED"));
+  await assert.rejects(service.stage(scope,draft(),p.plan.planSha256,"CREATE_PAUSED_ONLY"),/PAUSED_CREATION_NOT_AUTHORIZED/);
+  assert.equal(f.calls.filter(x=>x.init.method==="POST").length,0);
+});

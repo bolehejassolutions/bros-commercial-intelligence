@@ -33,7 +33,7 @@ export function createDemandPausedCampaignRuntimeHandler(runtime:CampaignRuntime
       expiresAt:Date.parse('2026-12-11T00:00:00Z')}:undefined,
     service:(_scope,reauthorize,jwt)=>createPausedCampaignService({
       environment:process.env,application:standalone ? 'demand' : 'bci',reauthorize,now:Date.now,
-      verifyLedger:runtime.verifyCampaignLedger,
+      verifyLedger:runtime.verifyCampaignLedger,journalProbeOnly:standalone,
       verifyCreativeForPlan:standalone ? createPausedCreativeProofVerifier({
         approval:()=>({receipt:process.env.BROS_DEMAND_PAUSED_CREATIVE_BINDING,
           publicKey:process.env.BROS_DEMAND_PAUSED_BINDING_PUBLIC_KEY}),

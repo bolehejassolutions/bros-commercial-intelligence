@@ -1,8 +1,10 @@
 'use client';
 import {useState} from 'react';
+import type {PausedCampaignPlan} from '@/lib/demand/meta-paused-campaign-plan';
+import {pausedPlanReviewPacket,PAUSED_PLAN_TARGET} from '@/lib/demand/paused-plan-review-packet';
 type Draft={name:string;budgetMinor:number;durationDays:number;startTime:string;landingUrl:string;
   primaryText:string;headline:string;description:string;imageHash:string};
-type Preview={plan:Draft&{planSha256:string;endTime:string};blockers:string[];providerVerified:boolean;canCreate:boolean;existingSteps:number};
+type Preview={plan:PausedCampaignPlan;blockers:string[];providerVerified:boolean;canCreate:boolean;existingSteps:number};
 type CreativeReview={source:string;state:string;assetId:string;creativeVersion:string;
   planSha256:string;reviewDigest:string;mediaSha256:string;approvalEvidenceId:string;
   metaUploadAllowed:boolean;campaignExecutionAllowed:boolean;metaImageMatch?:'EXACT_BYTES'|'DIFFERENT_BYTES'|'UNVERIFIED'};
@@ -13,6 +15,8 @@ const blockers:Record<string,string>={PAUSED_CREATION_NOT_ENABLED:'Paused campai
   PAUSED_CREATIVE_EVIDENCE_REQUIRED:'The plan needs approved CONTENT copy and original media linked to the selected Meta image.',
   META_MANAGEMENT_OR_IMAGE_LIBRARY_UNVERIFIED:'The current Meta connection or image library could not be verified.',
   META_ACCOUNT_IMAGE_OR_IDENTITIES_UNVERIFIED:'Meta could not confirm the account, selected image or Malaysia identity mapping.',
+  LIVE_ACCEPTANCE_LOCKED:'Meta actions are locked in this Preview.',
+  DURABLE_JOURNAL_NOT_ENABLED:'The journal passed a rollback test only. Recording real campaign actions is not enabled.',
   LEDGER_UNAVAILABLE_OR_RECONCILIATION_REQUIRED:'The campaign journal is unavailable or an earlier operation needs reconciliation.'};
 export default function PausedCampaignCreator({getToken,signedIn,onSessionExpired,archivedBReview=false}:{archivedBReview?:boolean;getToken:()=>Promise<string>;signedIn:boolean;onSessionExpired:()=>void}){
   const [name,setName]=useState(''),[budget,setBudget]=useState('140.00'),[days,setDays]=useState(7);
@@ -69,6 +73,14 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
       setPreview(data);setUncertain(!!localStorage.getItem('bros-demand-paused:'+data.plan.planSha256));
       setNotice(data.canCreate?'Exact campaign plan checked. Review the details before creating it.':'Review prepared; resolve the requirements shown below.');}
     catch(e){setPreview(null);setNotice(e instanceof Error?e.message:'Review unavailable.');}finally{setBusy(false);}}
+  function downloadReview(){
+    if(!preview||busy)return;
+    const packet=pausedPlanReviewPacket(preview.plan,preview.blockers);
+    const url=URL.createObjectURL(new Blob([JSON.stringify(packet,null,2)+'\n'],{type:'application/json'}));
+    const anchor=document.createElement('a');anchor.href=url;
+    anchor.download='bros-demand-review-'+packet.reference.slice(0,12)+'.json';
+    document.body.appendChild(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
+  }
   async function reviewRegisteredB(){
     if(busy||!signedIn)return;
     setBusy(true);setCreativeReview(null);setCreativeNotice('Comparing only the registered Kreatif B image.');
@@ -185,6 +197,17 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
     </fieldset>}
     {preview&&<div><h4>Reviewed plan</h4><p>{preview.plan.name} · RM{(preview.plan.budgetMinor/100).toFixed(2)} lifetime · {preview.plan.durationDays} days</p>
       <p>Start: {new Date(preview.plan.startTime).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'})} MYT</p><p>Destination: {preview.plan.landingUrl}</p>
+      <p>End: {new Date(preview.plan.endTime).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'})} MYT</p>
+      <p>{PAUSED_PLAN_TARGET.country} · ages {PAUSED_PLAN_TARGET.ageMin}–{PAUSED_PLAN_TARGET.ageMax} · {PAUSED_PLAN_TARGET.placements.join(' & ')} · {PAUSED_PLAN_TARGET.objective}</p>
+      <details open><summary>Exact creative and copy</summary>
+        <dl><dt>Image reference</dt><dd><code>{preview.plan.imageHash}</code></dd>
+          <dt>Primary text</dt><dd style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{preview.plan.primaryText}</dd>
+          <dt>Headline</dt><dd>{preview.plan.headline}</dd>
+          <dt>Description</dt><dd>{preview.plan.description||'None'}</dd>
+          <dt>Call to action</dt><dd>{PAUSED_PLAN_TARGET.cta}</dd></dl>
+      </details>
+      <button type='button' disabled={busy} onClick={downloadReview}>Download review only (JSON)</button>
+      <p>This file is for review only. It does not approve or create a campaign.</p>
       {preview.blockers.length>0&&<ul>{preview.blockers.map(x=><li key={x}>{blockers[x]||'A setup requirement remains unverified.'}</li>)}</ul>}
       {uncertain&&<p>A submission already exists for this plan. Reconcile its recorded objects before submitting another operation.</p>}
       <button type='button' disabled={busy||!signedIn} onClick={reconcile}>Reconcile existing PAUSED objects</button>
@@ -192,7 +215,7 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
       {retryReceipt&&<div><p>No exact matching creative was found. One guarded retry is available only after fresh Meta validation passes. It reuses this campaign and ad set and remains PAUSED.</p>
         <label><input type='checkbox' checked={retryApproved} disabled={busy} onChange={e=>setRetryApproved(e.target.checked)}/>I approve one reconciled creative retry in PAUSED status.</label>
         <button type='button' disabled={busy||!retryApproved||!signedIn} onClick={retryCreative}>Retry reconciled creative — PAUSED</button></div>}
-      <label><input type='checkbox' checked={approved} disabled={busy||uncertain} onChange={e=>setApproved(e.target.checked)}/>I approve creating this reviewed campaign in PAUSED status.</label>
+      <label><input type='checkbox' checked={approved} disabled={!preview.canCreate||busy||uncertain} onChange={e=>setApproved(e.target.checked)}/>I approve creating this reviewed campaign in PAUSED status.</label>
       <button type='button' disabled={!preview.canCreate||!approved||busy||uncertain} onClick={create}>Create reviewed campaign — PAUSED</button>
       <details><summary>Plan and operation references</summary><p>Plan: <code>{preview.plan.planSha256}</code></p>{result&&Object.entries(result).map(([kind,id])=><p key={kind}>{kind}: {id}</p>)}</details>
     </div>}
