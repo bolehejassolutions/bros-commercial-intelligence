@@ -4,10 +4,12 @@ import type {PilotScope} from './meta-pilot-ledger.ts';
 import {PilotReconciliationRequired} from './meta-pilot-ledger.ts';
 import type {createPausedCampaignService} from './meta-paused-campaign-service.ts';
 import type {createDemandCreativeReview} from './creative-review.ts';
+import {createRegisteredRenditionReadback} from './registered-rendition-readback.ts';
 type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jwt:string)=>Promise<PilotScope>;
   readAcq?: (jwt: string, since: string, until: string) => Promise<AcqReport | null>;
   now?: () => number;
   verifyReviewedMetaImage?:boolean;
+  registeredRenditionReview?:boolean;
   creativeReview?:()=>ReturnType<typeof createDemandCreativeReview>|null;
   service:(scope:PilotScope,reauthorize:()=>Promise<void>,jwt:string)=>ReturnType<typeof createPausedCampaignService>};
 const headers={'Cache-Control':'private, no-store, max-age=0',Pragma:'no-cache',Vary:'Authorization','X-Content-Type-Options':'nosniff'};
@@ -62,6 +64,16 @@ export function createPausedCampaignHttpHandler(deps:Deps){
         } catch {
           return json({error:'The flight differs, settings are missing, or the review changed or expired. Refresh and review again.'},409);
         }
+      }
+      if (p.action === 'review_registered_rendition' && deps.registeredRenditionReview) {
+        if (Object.keys(p).length !== 1) return json({error:'Invalid rendition review request.'},400);
+        // Same signed owner and Meta account as the rest of this protected Preview.
+        // The caller cannot provide any image reference, digest, URL, or approval.
+        const service=deps.service(scope,reauthorize,auth.slice(7));
+        const result=await createRegisteredRenditionReadback(deps.now??Date.now,
+          (ref,digest)=>service.matchReviewedImage(ref,digest))();
+        await reauthorize();
+        return json(result,200);
       }
       if (p.action === 'review_creative') {
         const id = /^[a-zA-Z0-9][a-zA-Z0-9:_-]{7,127}$/;

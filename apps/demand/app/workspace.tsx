@@ -127,7 +127,7 @@ export default function Workspace({ enabled, ga4Enabled, authEndpoint, release, 
         {pausedCreatorEnabled && !release && <section className="luminous-section" aria-labelledby="paused-operations">
           <h2 id="paused-operations">Campaign operations</h2>
           <p>Private Preview. Create only as PAUSED after separate approval. Activation and spending are unavailable.</p>
-          <PausedCampaignCreator signedIn getToken={token} onSessionExpired={() => {
+          <PausedCampaignCreator signedIn registeredRenditionReview getToken={token} onSessionExpired={() => {
             setStage("signin"); setMessage("Your session expired. Sign in again.");
           }} />
         </section>}

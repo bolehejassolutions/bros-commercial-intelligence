@@ -18,7 +18,7 @@ const blockers:Record<string,string>={PAUSED_CREATION_NOT_ENABLED:'Paused campai
   LIVE_ACCEPTANCE_LOCKED:'Meta actions are locked in this Preview.',
   DURABLE_JOURNAL_NOT_ENABLED:'The journal passed a rollback test only. Recording real campaign actions is not enabled.',
   LEDGER_UNAVAILABLE_OR_RECONCILIATION_REQUIRED:'The campaign journal is unavailable or an earlier operation needs reconciliation.'};
-export default function PausedCampaignCreator({getToken,signedIn,onSessionExpired}:{getToken:()=>Promise<string>;signedIn:boolean;onSessionExpired:()=>void}){
+export default function PausedCampaignCreator({getToken,signedIn,onSessionExpired,registeredRenditionReview=false}:{registeredRenditionReview?:boolean;getToken:()=>Promise<string>;signedIn:boolean;onSessionExpired:()=>void}){
   const [name,setName]=useState(''),[budget,setBudget]=useState('140.00'),[days,setDays]=useState(7);
   const [start,setStart]=useState(new Date(Date.now()+9*3600000).toISOString().slice(0,16));
   const [url,setUrl]=useState('https://bros.bolehejas.com/'),[text,setText]=useState(''),[headline,setHeadline]=useState(''),[description,setDescription]=useState('');
@@ -32,7 +32,7 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
   const [reviewImageHash,setReviewImageHash]=useState('');
   const [creativeReview,setCreativeReview]=useState<CreativeReview|null>(null);
   const [creativeNotice,setCreativeNotice]=useState('');
-  const [packetNotice,setPacketNotice]=useState('');
+  const [packetNotice,setPacketNotice]=useState(''),[renditionNotice,setRenditionNotice]=useState('');
   const packetJson=preview?serializePausedPlanReviewPacket(preview.plan,preview.blockers):'';
   async function request(payload?:unknown){
     const jwt=await getToken();const r=await fetch(endpoint,{method:payload?'POST':'GET',cache:'no-store',credentials:'same-origin',redirect:'error',
@@ -69,6 +69,20 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
     setNotice(data.images&&ledger.status==='VERIFIED_PASS'&&ledger.probeRolledBack===true?
       'Meta connection and image library verified. Campaign journal verified; test record rolled back.':'Setup could not be fully confirmed.');}
     catch(e){setNotice(e instanceof Error?e.message:'Connection unavailable.');}finally{setBusy(false);}}
+  async function checkRegisteredRendition(){
+    if(busy||!signedIn||!registeredRenditionReview)return;
+    setBusy(true);setRenditionNotice('Checking the saved Meta image…');
+    try {
+      const r=await request({action:'review_registered_rendition'});
+      if(r.source!=='BROS_DEMAND_REGISTERED_RENDITION_READ_ONLY'||r.contentApprovalVerified!==false||
+         r.metaUploadAllowed!==false||r.campaignExecutionAllowed!==false||r.spendAuthorized!==false)
+        throw Error();
+      setRenditionNotice(r.state==='REVIEWED_META_RENDITION_MATCH'?
+        'Meta image matches the reviewed “Saya fikir dulu” copy with the added colour profile. Review only; no campaign permission.':
+        r.state==='PROVIDER_RENDITION_CHANGED'?'Meta returned a different file. Image verification is blocked.':
+        'The saved Meta image could not be verified.');
+    }catch{setRenditionNotice('The saved Meta image could not be verified.');}finally{setBusy(false);}
+  }
   async function review(){if(busy)return;setPacketNotice('');setBusy(true);setApproved(false);setResult(null);
     try{const data=await request({action:'preview',draft:draft()});
       if(data.source!=='BROS_DEMAND_PAUSED_CREATOR'||data.activationAvailable!==false)throw Error('Unexpected review response.');
@@ -157,6 +171,10 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
   return <section className='auth-form' aria-labelledby='paused-creator-title' style={{border:'1px solid #52647a',padding:'1.2rem',borderRadius:12,marginBottom:'2rem'}}>
     <h3 id='paused-creator-title'>Review a PAUSED campaign plan</h3><p>Malaysia · ages 21–45 · Facebook and Instagram feeds · Website Purchase · RM140 lifetime plan ceiling.</p>
     <p role='status'>{notice}</p><button type='button' disabled={!signedIn||busy} onClick={connect}>Check connection and load images</button>
+    {registeredRenditionReview&&<div>
+      <button type='button' disabled={!signedIn||busy} onClick={checkRegisteredRendition}>Check “Saya fikir dulu” Meta image</button>
+      {renditionNotice&&<p role='status'>{renditionNotice}</p>}
+    </div>}
     {setup.length>0&&<ul>{setup.map(x=><li key={x}>{blockers[x]||'A setup requirement remains unverified.'}</li>)}</ul>}
     <label>Campaign name<input value={name} maxLength={100} disabled={busy} onChange={e=>{changed();setName(e.target.value);}}/></label>
     <label>Lifetime budget (MYR)<input value={budget} inputMode='decimal' disabled={busy} onChange={e=>{changed();setBudget(e.target.value);}}/></label>
