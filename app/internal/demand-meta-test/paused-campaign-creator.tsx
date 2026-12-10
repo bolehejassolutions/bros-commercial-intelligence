@@ -61,7 +61,7 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
     }
     const ledger=await request({action:'verify_ledger'});
     setNotice(data.images&&ledger.status==='VERIFIED_PASS'&&ledger.probeRolledBack===true?
-      'Meta connection, image library and scoped campaign journal verified. Complete the campaign below.':'Setup could not be fully confirmed.');}
+      'Meta connection and image library verified. Campaign journal verified; test record rolled back.':'Setup could not be fully confirmed.');}
     catch(e){setNotice(e instanceof Error?e.message:'Connection unavailable.');}finally{setBusy(false);}}
   async function review(){if(busy)return;setBusy(true);setApproved(false);setResult(null);
     try{const data=await request({action:'preview',draft:draft()});

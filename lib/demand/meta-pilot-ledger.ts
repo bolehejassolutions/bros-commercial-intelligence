@@ -3,6 +3,7 @@ import { PILOT, type Snapshot, type Step, type StepResult } from "./meta-pilot-p
 type Row = Record<string, unknown>;
 type Query = (sql: string, params: readonly (string | null)[]) => Promise<{ rows: readonly unknown[] }>;
 export type PilotTransaction = <T>(fn: (query: Query) => Promise<T>) => Promise<T>;
+export type PilotJournalRole = "bci_dev_evidence_writer_restricted" | "bros_demand_preview_journal";
 export type PilotScope = Readonly<{ tenantId: string; principalId: string }>;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 export class PilotReconciliationRequired extends Error {
@@ -25,7 +26,7 @@ function result(v: unknown): StepResult {
 
 /** Uses the existing restricted LOGIN and existing Neon DEV backend. No role creation. */
 export function createPilotLedger(transaction: PilotTransaction, scope: PilotScope,
-  options?: Readonly<{pausedCampaignPlanSha256:string}>) {
+  options?: Readonly<{pausedCampaignPlanSha256:string; journalRole?:PilotJournalRole}>) {
   if (!UUID.test(scope.tenantId) || !UUID.test(scope.principalId)) throw Error("PILOT_SCOPE_DENIED");
   if(options&&!/^[a-f0-9]{64}$/.test(options.pausedCampaignPlanSha256))throw Error("PILOT_SCOPE_DENIED");
   const policyKey=options?"bros-demand-paused-v1:"+options.pausedCampaignPlanSha256:PILOT.key;
@@ -36,7 +37,7 @@ export function createPilotLedger(transaction: PilotTransaction, scope: PilotSco
       (SELECT count(*)::integer FROM pg_auth_members WHERE member=pg_roles.oid) AS parents
       FROM pg_roles WHERE rolname=current_user`, []);
     const r = row(identity.rows[0]);
-    if (identity.rows.length !== 1 || r.role_name !== "bci_dev_evidence_writer_restricted" ||
+    if (identity.rows.length !== 1 || r.role_name !== (options?.journalRole ?? "bci_dev_evidence_writer_restricted") ||
         r.session_role !== r.role_name || r.database_name !== "bros_intelligence_dev" || r.rolsuper !== false ||
         r.rolbypassrls !== false || r.rolcanlogin !== true || r.rolcreaterole !== false || r.rolcreatedb !== false || r.parents !== 0)
       throw Error("RESTRICTED_PILOT_LOGIN_REQUIRED");

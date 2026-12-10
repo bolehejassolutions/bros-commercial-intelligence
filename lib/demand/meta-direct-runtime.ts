@@ -273,12 +273,22 @@ export function createStandaloneCampaignRuntime(admitted: () => boolean): Pick<t
     if(!admitted())throw Error("DEMAND_SESSION_REJECTED");
     return authorizeDemandOperator(jwt,admitted);
   };
-  const ledgerEnabled=()=>admitted() && process.env.BROS_DEMAND_META_CREATOR_LEDGER==="reviewed-v1";
+  const ledgerEnabled=()=>admitted() && process.env.BROS_DEMAND_META_CREATOR_LEDGER==="reviewed-v1" &&
+    !!process.env.BROS_DEMAND_PREVIEW_JOURNAL_DATABASE_URL;
+  const role="bros_demand_preview_journal" as const;
+  let journalPool:Pool|undefined;
+  function getJournalPool(){
+    if(!journalPool){
+      const config=parseNeonDevConnection(process.env.BROS_DEMAND_PREVIEW_JOURNAL_DATABASE_URL,role);
+      journalPool=new Pool({...config,max:1,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,
+        allowExitOnIdle:true,query_timeout:7000,application_name:"bros-demand-preview-journal"});
+      journalPool.on("error",()=>{});
+    }
+    return journalPool;
+  }
   return {
     enabled:admitted,
-    providerActionsEnabled:()=>admitted() &&
-      process.env.DEMAND_STANDALONE_PAUSED_WRITES==="owner-approved-v1" &&
-      process.env.BROS_DEMAND_META_LIVE_ACCEPTANCE==="owner-approved-v1",
+    providerActionsEnabled:()=>false,
     authorize,
     async authorizeContentDemand(jwt:string) {
       const scope=await authorize(jwt);
@@ -287,13 +297,11 @@ export function createStandaloneCampaignRuntime(admitted: () => boolean): Pick<t
           grants[0].principalId!==scope.principalId||grants[0].tenantId.toLowerCase()!==scope.tenantId)throw Error();
       return scope;
     },
-    campaignTransaction:async fn=>{
-      if(!ledgerEnabled())throw Error();
-      return createPgPilotTransaction(getEvidenceWriterPool())(fn);
-    },
+    // Dedicated Preview credential is for rolled-back verification only.
+    campaignTransaction:async ()=>{throw Error("PREVIEW_JOURNAL_PROBE_ONLY");},
     async verifyCampaignLedger(scope) {
       if(!ledgerEnabled())throw Error();
-      return verifyPilotLedger(getEvidenceWriterPool(),scope,{pausedCampaignPlanSha256:randomBytes(32).toString("hex")});
+      return verifyPilotLedger(getJournalPool(),scope,{pausedCampaignPlanSha256:randomBytes(32).toString("hex"),journalRole:role});
     },
   };
 }

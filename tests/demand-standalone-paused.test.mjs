@@ -50,3 +50,15 @@ test("standalone route retains signed operator and separate live-action checks",
   assert.equal(admitted, 2);
   assert.equal(posted, 0);
 });
+test("DEMAND journal credential is accepted only with the dedicated development login", async () => {
+  const { parseNeonDevConnection } = await import("../lib/bci/neon-readonly-transaction.ts");
+  const dev = "postgresql://bros_demand_preview_journal:fixture@ep-fancy-queen-b30g0cjn.c-4.ap-southeast-1.aws.neon.tech/bros_intelligence_dev?sslmode=verify-full&channel_binding=require";
+  const role = "bros_demand_preview_journal";
+  assert.equal(parseNeonDevConnection(dev, role).user, role);
+  for (const uri of [
+    dev.replace(role, "bci_dev_evidence_writer_restricted"),
+    dev.replace("/bros_intelligence_dev", "/bros_intelligence_prod"),
+    dev.replace("ep-fancy-queen-b30g0cjn", "ep-unapproved"),
+    dev.replace("verify-full", "disable"),
+  ]) assert.throws(() => parseNeonDevConnection(uri, role));
+});
