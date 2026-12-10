@@ -17,6 +17,22 @@ export function createDemandCreativeReview(deps: Dependencies) {
     asset: Readonly<{ assetId: string; creativeVersion: string }>) => {
     // Reuse the exact plan digest used by the campaign creator, without invoking it.
     const plan = preparePausedCampaignPlan(scope, draft, deps.maximumBudgetMinor(), deps.now());
+    const intake = await createScopedCreativeAdmission(deps)(scope,jwt,asset);
+    const binding = bindDemandCreativeForReview(intake, {
+      tenantId: scope.tenantId, accountId: plan.accountId, campaignPlanDigest: plan.planSha256,
+    });
+    return {
+      source: "BROS_DEMAND_CONTENT_CREATIVE_REVIEW" as const, state: binding.state,
+      assetId: intake.assetId, creativeVersion: intake.creativeVersion, mediaSha256: intake.mediaSha256,
+      approvalEvidenceId: intake.approvalEvidenceId, logoAssetVersionId: intake.logoAssetVersionId,
+      planSha256: plan.planSha256, reviewDigest: binding.digest,
+      metaUploadAllowed: false as const, campaignExecutionAllowed: false as const,
+    };
+  };
+}
+
+export function createScopedCreativeAdmission(deps: Pick<Dependencies,"authorizeBoth"|"readerFor">) {
+  return async (scope: PilotScope, jwt: string, asset: Readonly<{assetId:string;creativeVersion:string}>) => {
     const checkScope = async () => {
       const current = await deps.authorizeBoth(jwt);
       if (current.tenantId !== scope.tenantId || current.principalId !== scope.principalId) throw Error();
@@ -31,16 +47,6 @@ export function createDemandCreativeReview(deps: Dependencies) {
         return [{ ...current, active: true, product: "demand" }];
       },
     });
-    const intake = await admit(asset);
-    const binding = bindDemandCreativeForReview(intake, {
-      tenantId: scope.tenantId, accountId: plan.accountId, campaignPlanDigest: plan.planSha256,
-    });
-    return {
-      source: "BROS_DEMAND_CONTENT_CREATIVE_REVIEW" as const, state: binding.state,
-      assetId: intake.assetId, creativeVersion: intake.creativeVersion, mediaSha256: intake.mediaSha256,
-      approvalEvidenceId: intake.approvalEvidenceId, logoAssetVersionId: intake.logoAssetVersionId,
-      planSha256: plan.planSha256, reviewDigest: binding.digest,
-      metaUploadAllowed: false as const, campaignExecutionAllowed: false as const,
-    };
+    return admit(asset);
   };
 }

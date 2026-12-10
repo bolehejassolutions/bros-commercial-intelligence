@@ -9,6 +9,6 @@ export const maxDuration = 60;
 const creator = createStandaloneCampaignRuntime(() => standalonePausedEnabled(
   process.env, process.env.DEMAND_STANDALONE_HOST ?? null,
 ));
-const handler = createStandalonePausedHandler(process.env, createDemandPausedCampaignRuntimeHandler(creator));
+const handler = createStandalonePausedHandler(process.env, createDemandPausedCampaignRuntimeHandler(creator, undefined, true));
 export const GET = handler;
 export const POST = handler;

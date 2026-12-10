@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { createDemandContentCreativeReader, demandContentReusePublicKey } from "../lib/demand/content-creative-reader.ts";
 import { snapshotDemandCreativeRecord } from "../lib/demand/creative-intake.ts";
-import { createDemandCreativeReview } from "../lib/demand/creative-review.ts";
+import { createDemandCreativeReview, createScopedCreativeAdmission } from "../lib/demand/creative-review.ts";
 import { createPausedCampaignHttpHandler } from "../lib/demand/meta-paused-campaign-http.ts";
 import { preparePausedCampaignPlan } from "../lib/demand/meta-paused-campaign-plan.ts";
+
+import {createPausedCreativeProofVerifier,pausedCreativeBindingBytes} from "../lib/demand/paused-creative-proof.ts";
 
 const scope = { tenantId: "11111111-1111-4111-8111-111111111111", principalId: "22222222-2222-4222-8222-222222222222" };
 const now = Date.parse("2026-11-13T00:00:00Z");
@@ -55,7 +57,7 @@ function fixture({ patchPayload, mutateBytes, signer = privateKey, revoke = fals
       payload.logoAssetVersionId, payload.creative])), signer).toString("base64url");
     return Response.json({ payload, signature });
   };
-  const review = createDemandCreativeReview({
+  const deps = {
     authorizeBoth: async token => {
       assert.equal(token, jwt);
       if (++both === 3 && revoke) throw Error("revoked");
@@ -63,13 +65,14 @@ function fixture({ patchPayload, mutateBytes, signer = privateKey, revoke = fals
     },
     readerFor: (authorized, token) => createDemandContentCreativeReader(authorized, token, key, transport, () => now),
     maximumBudgetMinor: () => 14000, now: () => now,
-  });
+  };
+  const review=createDemandCreativeReview(deps);
   const handler = createPausedCampaignHttpHandler({
     enabled: () => enabled, authorize: async token => { assert.equal(token, jwt); return scope; },
     creativeReview: () => configured ? review : null,
     service: () => assert.fail("review must not instantiate the Meta execution service"),
   });
-  return { handler, calls, challenges };
+  return { handler, calls, challenges, admit:(scope,asset)=>createScopedCreativeAdmission(deps)(scope,jwt,asset) };
 }
 
 function request(patch = {}, headers = {}) {
@@ -138,4 +141,39 @@ test("review route rejects caller scope and unavailable configuration before acc
     assert.equal((await unconfigured.handler(request())).status, status);
     assert.deepEqual(unconfigured.calls, []);
   }
+});
+
+test("standalone write gate re-admits signed CONTENT and requires the independent exact Meta binding", async () => {
+  const plan = preparePausedCampaignPlan(scope, draft, 14000, now);
+  const { admit, calls } = fixture();
+  const payload = {tenantId:scope.tenantId, accountId:plan.accountId, planSha256:plan.planSha256,
+    imageHash:plan.imageHash, assetId, creativeVersion, mediaSha256,
+    approvalEvidenceId:creative.approvalEvidenceId, expiresAt:new Date(now+60000).toISOString()};
+  const publicKeyPem=publicKey.export({type:"spki",format:"pem"});
+  function receipt(p, signer=privateKey) {
+    return JSON.stringify({payload:p,signature:sign(null,pausedCreativeBindingBytes(p),signer).toString("base64url")});
+  }
+  const make=(value,fn=admit,clock=()=>now)=>createPausedCreativeProofVerifier({
+    approval:()=>({receipt:value,publicKey:publicKeyPem}),now:clock,admit:fn,
+  });
+  const proof=await make(receipt(payload))(scope,plan);
+  assert.equal(proof?.intake.mediaSha256,mediaSha256);
+  assert.equal(proof?.planSha256,plan.planSha256);
+  assert.deepEqual(calls,["approval","original","approval"]);
+  for (const value of [undefined,receipt(payload,wrongPrivateKey),
+    receipt({...payload,imageHash:"b".repeat(32)}),
+    receipt({...payload,accountId:"act_1234567890"}),
+    receipt({...payload,tenantId:scope.principalId}),
+    receipt({...payload,expiresAt:new Date(now).toISOString()}),
+    receipt({...payload,expiresAt:new Date(now+86400001).toISOString()}),
+    JSON.stringify({payload,signature:"tampered"})]) {
+    assert.equal(await make(value,async()=>assert.fail("invalid proof must not read CONTENT"))(scope,plan),null);
+  }
+  const changed=preparePausedCampaignPlan(scope,{...draft,primaryText:"The approved copy was changed"},14000,now);
+  assert.equal(await make(receipt(payload),async()=>assert.fail("changed plan must stop before CONTENT"))(scope,changed),null);
+  assert.equal(await make(receipt({...payload,mediaSha256:"2".repeat(64)}))(scope,plan),null);
+  assert.equal(await make(receipt({...payload,approvalEvidenceId:"approval:unknown:001"}))(scope,plan),null);
+  assert.equal(await make(receipt(payload),fixture({revoke:true}).admit)(scope,plan),null);
+  let checked=0;
+  assert.equal(await make(receipt(payload),admit,()=>checked++===0?now:now+60000)(scope,plan),null);
 });

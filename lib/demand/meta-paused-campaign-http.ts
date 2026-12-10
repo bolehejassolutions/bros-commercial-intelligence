@@ -8,7 +8,7 @@ type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jw
   readAcq?: (jwt: string, since: string, until: string) => Promise<AcqReport | null>;
   now?: () => number;
   creativeReview?:()=>ReturnType<typeof createDemandCreativeReview>|null;
-  service:(scope:PilotScope,reauthorize:()=>Promise<void>)=>ReturnType<typeof createPausedCampaignService>};
+  service:(scope:PilotScope,reauthorize:()=>Promise<void>,jwt:string)=>ReturnType<typeof createPausedCampaignService>};
 const headers={'Cache-Control':'private, no-store, max-age=0',Pragma:'no-cache',Vary:'Authorization','X-Content-Type-Options':'nosniff'};
 const json=(body:unknown,status:number)=>Response.json(body,{status,headers});
 async function body(request:Request){
@@ -38,7 +38,7 @@ export function createPausedCampaignHttpHandler(deps:Deps){
     const reauthorize=async()=>{const current=await deps.authorize(auth.slice(7));
       if(current.tenantId!==scope.tenantId||current.principalId!==scope.principalId)throw Error();};
     try{
-      if(request.method==='GET')return json(await deps.service(scope,reauthorize).readiness(),200);
+      if(request.method==='GET')return json(await deps.service(scope,reauthorize,auth.slice(7)).readiness(),200);
       let p:Record<string,unknown>;try{p=await body(request);}catch{return json({error:'Invalid campaign form.'},400);}
       if (p.action === 'review_acq_operation' || p.action === 'rehearse_acq_operation') {
         const confirm = p.action === 'rehearse_acq_operation';
@@ -77,7 +77,7 @@ export function createPausedCampaignHttpHandler(deps:Deps){
           return json({error:'Creative review could not be verified.',code:'CONTENT_CREATIVE_REVIEW_UNVERIFIED'},403);
         }
       }
-      const service=deps.service(scope,reauthorize);
+      const service=deps.service(scope,reauthorize,auth.slice(7));
       if(p.action==='verify_ledger'&&Object.keys(p).length===1)return json(await service.verifyLedger(scope),200);
       if(p.action==='preview'&&Object.keys(p).length===2&&Object.hasOwn(p,'draft')){
         const preview=await service.preview(scope,p.draft);

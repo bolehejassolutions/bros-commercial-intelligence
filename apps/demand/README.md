@@ -80,3 +80,13 @@ the existing exact-plan approval. Do not repurpose the reporting token. The
 standalone write flag and existing live-acceptance flag must both be explicitly
 enabled for the approved account and plan. Readiness and a successful build do
 not establish permission to create a real object. Activation is not implemented.
+
+Standalone creator proof: leave the write flags off until the approved CONTENT
+source is available and the exact Meta account image and ad copy are verified.
+The trusted reviewer must sign one short-lived binding with the separate
+Ed25519 review key. Only the public key and signed receipt belong in the
+protected Preview configuration, never the signing key or the original files in
+Git. The signature binds tenant, account, exact plan digest (including copy),
+image hash, immutable asset/version, original SHA-256, approval evidence and
+expiry. Every protected action re-admits the original against current CONTENT
+membership and approval. A valid review receipt alone cannot create anything.
