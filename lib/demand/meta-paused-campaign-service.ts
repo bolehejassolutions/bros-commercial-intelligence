@@ -63,6 +63,10 @@ export function createPausedCampaignService(deps:Deps){
     return connectedProvider();
   }
   return {
+    matchReviewedImage:async(imageHash:string,mediaSha256:string)=>{
+      try{await deps.reauthorize();const result=await (await provider()).matchImage(imageHash,mediaSha256);
+        await deps.reauthorize();return result;}catch{return 'UNVERIFIED' as const;}
+    },
     reconcile:async(scope:PilotScope,draft:unknown,expectedHash:string,authorization:string)=>{
       const f=flags();if(!f.enabled||!f.ledger||authorization!=='RECONCILE_PAUSED_ONLY')throw Error('PAUSED_RECOVERY_NOT_AUTHORIZED');
       const plan=await planFor(scope,draft);

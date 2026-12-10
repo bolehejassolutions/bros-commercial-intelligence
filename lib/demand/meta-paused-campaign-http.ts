@@ -7,6 +7,7 @@ import type {createDemandCreativeReview} from './creative-review.ts';
 type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jwt:string)=>Promise<PilotScope>;
   readAcq?: (jwt: string, since: string, until: string) => Promise<AcqReport | null>;
   now?: () => number;
+  verifyReviewedMetaImage?:boolean;
   creativeReview?:()=>ReturnType<typeof createDemandCreativeReview>|null;
   service:(scope:PilotScope,reauthorize:()=>Promise<void>,jwt:string)=>ReturnType<typeof createPausedCampaignService>};
 const headers={'Cache-Control':'private, no-store, max-age=0',Pragma:'no-cache',Vary:'Authorization','X-Content-Type-Options':'nosniff'};
@@ -72,7 +73,12 @@ export function createPausedCampaignHttpHandler(deps:Deps){
         const review = deps.creativeReview?.();
         if (!review) return json({error:'Approved CONTENT source is unavailable.',code:'CONTENT_CREATIVE_REVIEW_UNAVAILABLE'},503);
         try {
-          return json(await review(scope, auth.slice(7), p.draft, {assetId:p.assetId,creativeVersion:p.creativeVersion}),200);
+          const reviewed=await review(scope, auth.slice(7), p.draft, {assetId:p.assetId,creativeVersion:p.creativeVersion});
+          if(!deps.verifyReviewedMetaImage)return json(reviewed,200);
+          const imageHash=(p.draft as {imageHash:string}).imageHash;
+          const metaImageMatch=await deps.service(scope,reauthorize,auth.slice(7)).matchReviewedImage(imageHash,reviewed.mediaSha256);
+          await reauthorize();
+          return json({...reviewed,metaImageMatch},200);
         } catch {
           return json({error:'Creative review could not be verified.',code:'CONTENT_CREATIVE_REVIEW_UNVERIFIED'},403);
         }

@@ -5,7 +5,7 @@ type Draft={name:string;budgetMinor:number;durationDays:number;startTime:string;
 type Preview={plan:Draft&{planSha256:string;endTime:string};blockers:string[];providerVerified:boolean;canCreate:boolean;existingSteps:number};
 type CreativeReview={source:string;state:string;assetId:string;creativeVersion:string;
   planSha256:string;reviewDigest:string;mediaSha256:string;approvalEvidenceId:string;
-  metaUploadAllowed:boolean;campaignExecutionAllowed:boolean};
+  metaUploadAllowed:boolean;campaignExecutionAllowed:boolean;metaImageMatch?:'EXACT_BYTES'|'DIFFERENT_BYTES'|'UNVERIFIED'};
 const endpoint='/api/internal/demand-meta-campaigns';
 const blockers:Record<string,string>={PAUSED_CREATION_NOT_ENABLED:'Paused campaign creation has not been enabled for this Preview.',
   CREATOR_LEDGER_NOT_REVIEWED:'The scoped campaign journal needs its development setup review.',
@@ -82,7 +82,11 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
          ![data.planSha256,data.reviewDigest,data.mediaSha256].every(x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x))||
          typeof data.approvalEvidenceId!=='string'||data.metaUploadAllowed!==false||data.campaignExecutionAllowed!==false)
         throw Error('Creative review response could not be verified.');
-      setCreativeReview(data);setCreativeNotice('Original and reuse approval verified for this campaign plan. The Meta image reference awaits separate verification.');
+      setCreativeReview(data);setCreativeNotice(data.metaImageMatch==='EXACT_BYTES' ?
+        'The Meta image matches the approved CONTENT original byte for byte. This does not approve campaign creation.' :
+        data.metaImageMatch==='DIFFERENT_BYTES' ?
+        'The Meta image file differs from the approved original. Meta may have re-encoded it; no match was certified.' :
+        'Original and reuse approval verified. The selected Meta image has not been confirmed as an exact match.');
     } catch(e){setCreativeNotice(e instanceof Error?e.message:'Creative review is unavailable.');}
     finally{setBusy(false);}
   }

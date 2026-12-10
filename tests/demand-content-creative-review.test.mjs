@@ -177,3 +177,29 @@ test("standalone write gate re-admits signed CONTENT and requires the independen
   let checked=0;
   assert.equal(await make(receipt(payload),admit,()=>checked++===0?now:now+60000)(scope,plan),null);
 });
+test("standalone image comparison runs only after signed original review and cannot authorize actions",async()=>{
+  const candidate=fixture();
+  const signIn=async()=>scope;
+  let comparisons=0;
+  for(const approved of [false,true]){
+    const handler=createPausedCampaignHttpHandler({
+      enabled:()=>true, authorize:signIn, verifyReviewedMetaImage:true,
+      creativeReview:()=>async(...args)=>{
+        if(!approved) throw Error("not approved");
+        const verified=await candidate.handler(request({draft:args[2]}));
+        assert.equal(verified.status,200);
+        return verified.json();
+      },
+      service:()=>({matchReviewedImage:async (image,sha)=>{
+        comparisons++;
+        assert.equal(image,draft.imageHash);assert.equal(sha,mediaSha256);
+        return "EXACT_BYTES";
+      }}),
+    });
+    const result=await handler(request());
+    assert.equal(result.status,approved?200:403);
+    if(approved){const review=await result.json();assert.equal(review.metaImageMatch,"EXACT_BYTES");
+      assert.equal(review.metaUploadAllowed,false);assert.equal(review.campaignExecutionAllowed,false);}
+  }
+  assert.equal(comparisons,1);
+});

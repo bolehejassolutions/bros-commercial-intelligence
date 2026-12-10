@@ -26,6 +26,7 @@ export function createDemandPausedCampaignRuntimeHandler(runtime:CampaignRuntime
   return createPausedCampaignHttpHandler({
     enabled:runtime.enabled, providerActionsEnabled:runtime.providerActionsEnabled,
     authorize:runtime.authorize, creativeReview:()=>source()?.review??null, readAcq,
+    verifyReviewedMetaImage:standalone,
     service:(_scope,reauthorize,jwt)=>createPausedCampaignService({
       environment:process.env,application:standalone ? 'demand' : 'bci',reauthorize,now:Date.now,
       verifyLedger:runtime.verifyCampaignLedger,
