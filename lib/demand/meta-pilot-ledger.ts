@@ -3,7 +3,7 @@ import { PILOT, type Snapshot, type Step, type StepResult } from "./meta-pilot-p
 type Row = Record<string, unknown>;
 type Query = (sql: string, params: readonly (string | null)[]) => Promise<{ rows: readonly unknown[] }>;
 export type PilotTransaction = <T>(fn: (query: Query) => Promise<T>) => Promise<T>;
-export type PilotJournalRole = "bci_dev_evidence_writer_restricted" | "bros_demand_preview_journal";
+export type PilotJournalRole = "bci_dev_evidence_writer_restricted" | "bros_demand_preview_journal" | "bros_demand_paused_plan_writer";
 export type PilotScope = Readonly<{ tenantId: string; principalId: string }>;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 export class PilotReconciliationRequired extends Error {
