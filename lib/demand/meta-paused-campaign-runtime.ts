@@ -35,7 +35,7 @@ export function createDemandPausedCampaignRuntimeHandler(runtime:CampaignRuntime
     authorizeJpgReview:standalone?runtime.authorizeContentDemand:undefined,
     jpgReviewOwnerKey:standalone?()=>{
       try {
-        const raw=process.env.BROS_DEMAND_JPG_REVIEW_OWNER_PUBLIC_KEY;
+        const raw=process.env.BROS_JPG_V01_PREVIEW_REVIEWER_PUBLIC_KEY ?? process.env.BROS_DEMAND_JPG_REVIEW_OWNER_PUBLIC_KEY;
         if(process.env.VERCEL_ENV!=='preview'||!raw||raw.length>1024)return null;
         const record=JSON.parse(raw);
         if(!record||Object.keys(record).sort().join(',')!=='keyId,publicKeyPem'||
