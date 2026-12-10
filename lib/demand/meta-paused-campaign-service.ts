@@ -11,13 +11,14 @@ const steps=['campaign','adset','creative_a','ad_a'] as const;
 type CreativeIntake=Awaited<ReturnType<ReturnType<typeof createDemandCreativeAdmission>>>;
 type VerifiedCreativePlan=Readonly<{intake:CreativeIntake;reviewDigest:string;
   planSha256:string;accountId:string;imageHash:string}>;
-type Deps={environment:NodeJS.ProcessEnv;application?:MetaApplication;ledger:(scope:PilotScope,sha:string)=>ReturnType<typeof createPilotLedger>;
+type Deps={environment:NodeJS.ProcessEnv;application?:MetaApplication;ledger:(scope:PilotScope,sha:string)=>Pick<ReturnType<typeof createPilotLedger>,'perform'|'snapshot'|'recoveryState'|'confirmRecovered'>;
   reauthorize:()=>Promise<void>;now:()=>number;transport?:typeof fetch;verifyLedger?:(scope:PilotScope)=>Promise<unknown>;
   /** Trusted server adapter: perform fresh immutable CONTENT admission and verify authoritative
    * evidence binding the approved copy and original media to this exact plan and Meta account image.
    * An image-library hash, caller assertion, or unsigned review digest alone is insufficient.
    */
   journalProbeOnly?:boolean;
+  singlePlanJournalOnly?:boolean;
   verifyCreativeForPlan?:(scope:PilotScope,plan:PausedCampaignPlan)=>Promise<VerifiedCreativePlan|null>};
 export function createPausedCampaignService(deps:Deps){
   const config=pilotMetaConfiguration(deps.environment,deps.application),env=config.environment;
@@ -83,7 +84,7 @@ export function createPausedCampaignService(deps:Deps){
         discovery=await p.discoverPending(plan,state.confirmed,step as 'creative_a'|'ad_a');
         if(discovery.status!=='EXACT_MATCH'){
           let validation;
-          if(step==='creative_a'&&discovery.status==='NO_MATCH'&&ownerApproved(plan.planSha256)&&
+          if(!deps.singlePlanJournalOnly&&step==='creative_a'&&discovery.status==='NO_MATCH'&&ownerApproved(plan.planSha256)&&
              await creativeApproved(scope,plan)){
             await deps.reauthorize();
             validation=await p.validateCreative(plan,identities);
@@ -97,7 +98,7 @@ export function createPausedCampaignService(deps:Deps){
             canContinue:false,activationAvailable:false,spendAuthorized:false};
         }
         const objectId=discovery.candidates[0].objectId;
-        if(step==='creative_a'){
+        if(step==='creative_a'&&!deps.singlePlanJournalOnly){
           const retry=deps.ledger(scope,creativeRetryNamespace(plan.planSha256)),retryState=await retry.recoveryState();
           if(retryState.pending.length===1&&retryState.pending[0]==='creative_a')await retry.confirmRecovered('creative_a',objectId,
             async()=>{await deps.reauthorize();await p.verify(plan,{...state.confirmed,creative_a:{id:objectId}},identities);});
@@ -116,7 +117,7 @@ export function createPausedCampaignService(deps:Deps){
         activationAvailable:false,spendAuthorized:false};
     },
     retryCreative:async(scope:PilotScope,draft:unknown,expectedHash:string,receipt:string,authorization:string)=>{
-      const f=flags();if(!f.enabled||!f.ledger||authorization!=='RETRY_RECONCILED_PAUSED_CREATIVE')throw Error('PAUSED_RETRY_NOT_AUTHORIZED');
+      const f=flags();if(deps.singlePlanJournalOnly||!f.enabled||!f.ledger||authorization!=='RETRY_RECONCILED_PAUSED_CREATIVE')throw Error('PAUSED_RETRY_NOT_AUTHORIZED');
       const plan=await planFor(scope,draft);if(plan.planSha256!==expectedHash)throw Error('PLAN_CHANGED_REVIEW_AGAIN');
       if(!ownerApproved(plan.planSha256))throw Error('PAUSED_PLAN_OWNER_APPROVAL_REQUIRED');
       verifyCreativeRecovery(scope,plan.planSha256,receipt,env.META_APP_SECRET||'',deps.now());

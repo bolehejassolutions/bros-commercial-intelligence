@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFile,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {dirname,join,resolve} from 'node:path';
+import {createBoundedPausedTrial} from '../lib/demand/bounded-paused-trial.ts';
+import {DEMAND_META_APP} from '../lib/marketing-operator/meta-connection.ts';
 import {preparePausedCampaignPlan,restorePausedCampaignPlan,pausedCampaignBodies} from '../lib/demand/meta-paused-campaign-plan.ts';
 import {createPausedCampaignService} from '../lib/demand/meta-paused-campaign-service.ts';
 import {createPausedCampaignHttpHandler} from '../lib/demand/meta-paused-campaign-http.ts';
@@ -41,10 +46,13 @@ async function verifyMockCreativePlan(tenantScope,plan){
     tenantId:scope.tenantId,accountId,campaignPlanDigest:planSha256,
   }).digest};
 }
-function fixture(disabled=false, approval=preparePausedCampaignPlan(scope,draft(),14000,now).planSha256, beforeCreate=async()=>{}){
+function fixture(disabled=false, approval=preparePausedCampaignPlan(scope,draft(),14000,now).planSha256, beforeCreate=async()=>{},standalone=false){
   const env={META_APP_ID:'1315572270590189',META_APP_SECRET:'synthetic-app-secret-value',META_ADS_MANAGEMENT_TOKEN:'synthetic-management-token-value',
     BROS_DEMAND_META_PAUSED_CREATE:disabled?undefined:'operator-approved-v1',BROS_DEMAND_META_CREATOR_LEDGER:'reviewed-v1',
-    BROS_DEMAND_META_PAUSED_APPROVED_PLAN_SHA256:approval??undefined};
+    BROS_DEMAND_META_PAUSED_APPROVED_PLAN_SHA256:approval??undefined,
+    ...(standalone?{BROS_DEMAND_META_APP_ID:DEMAND_META_APP,BROS_DEMAND_META_APP_SECRET:'synthetic-demand-app-secret',
+      BROS_DEMAND_META_ADS_MANAGEMENT_TOKEN:'synthetic-demand-management-token'}:{})};
+  const fixtureAppId=standalone?DEMAND_META_APP:env.META_APP_ID;
   const calls=[],objects=new Map(),ledgers=new Map();let counter=0,corrupt=false,failCreativeReadback=false,validationAllowed=false,denyCreativePost=false,clock=now;
   const account={id:PILOT.account,account_id:PILOT.account.slice(4),account_status:1,currency:'MYR',timezone_name:'Asia/Kuala_Lumpur',
     business:{id:'2091328444802994'},user_tasks:['ADVERTISE']};
@@ -67,9 +75,9 @@ function fixture(disabled=false, approval=preparePausedCampaignPlan(scope,draft(
       if(path[1]==='ads'){r.campaign_id=objects.get(r.adset_id).campaign_id;r.creative={id:r.creative.creative_id};}
       if(corrupt&&path[1]==='campaigns')r.status='ACTIVE';
       objects.set(id,{...r,id,account_id:PILOT.account.slice(4)});data={id};
-    }else if(path[0]==='debug_token')data={data:{app_id:env.META_APP_ID,is_valid:true,expires_at:Math.floor(now/1000)+86400,data_access_expires_at:0,scopes:['ads_management']}};
-    else if(path[0]===env.META_APP_ID)data={id:env.META_APP_ID,name:'BROS Commercial Intelligence'};
-    else if(path[1]==='owned_apps')data={data:[{id:env.META_APP_ID}]};
+    }else if(path[0]==='debug_token')data={data:{app_id:fixtureAppId,is_valid:true,expires_at:Math.floor(now/1000)+86400,data_access_expires_at:0,scopes:['ads_management']}};
+    else if(path[0]===fixtureAppId)data={id:fixtureAppId,name:standalone?'BROS DEMAND':'BROS Commercial Intelligence'};
+    else if(path[1]==='owned_apps')data={data:[{id:fixtureAppId}]};
     else if(path[0]===PILOT.account&&path.length===1)data=account;
     else if(path[0]===PILOT.account&&path[1]==='adimages')data={data:[{hash:'a'.repeat(32),name:'Synthetic existing account image'}]};
     else if(path[0]==='120251321765170697')data={id:path[0],account_id:account.account_id,campaign_id:PILOT.campaign,
@@ -431,4 +439,94 @@ test("rollback-only Preview can review but cannot claim a durable journal or iss
   assert.ok(!p.blockers.includes("LEDGER_UNAVAILABLE_OR_RECONCILIATION_REQUIRED"));
   await assert.rejects(service.stage(scope,draft(),p.plan.planSha256,"CREATE_PAUSED_ONLY"),/PAUSED_CREATION_NOT_AUTHORIZED/);
   assert.equal(f.calls.filter(x=>x.init.method==="POST").length,0);
+});
+
+test('DEMAND single-plan path survives interruption with a durable restricted journal (offline Meta)',{skip:!process.env.PGLITE_QA_MODULE},async()=>{
+  const moduleUrl=process.env.PGLITE_QA_MODULE;
+  assert.ok(moduleUrl.startsWith('file:'));
+  const {PGlite}=await import(moduleUrl);
+  const base=resolve(tmpdir());
+  const dir=await mkdtemp(join(base,'bros-demand-one-plan-paused-'));
+  const database='bros_intelligence_dev',role='bros_demand_paused_plan_writer';
+  let db;
+  try{
+    const at=Date.now(), expiry=new Date(Math.floor((at+3600000)/1000)*1000).toISOString();
+    const raw=draft(); // Known test fixture, not owner's execution approval.
+    const plan=preparePausedCampaignPlan(scope,raw,14000,now);
+    const f=fixture(false,plan.planSha256,async()=>{},true);
+    const sql=await readFile(new URL('../docs/DEMAND_DEV_ONE_PLAN_JOURNAL_REVIEW_ONLY.sql',import.meta.url),'utf8');
+    db=new PGlite(dir);
+    await db.exec('CREATE DATABASE bros_intelligence_dev');
+    await db.close(); db=new PGlite(dir,{database});
+    await db.exec(`CREATE SCHEMA bci_dev;
+      CREATE TABLE bci_dev.tenant_memberships(tenant_id uuid,principal_id uuid,product text,active boolean,revoked_at timestamptz);
+      CREATE TABLE bci_dev.demand_meta_pilot_events(id uuid DEFAULT gen_random_uuid(),created_at timestamptz NOT NULL DEFAULT now(),
+        tenant_id uuid,principal_id uuid,product text,policy_key text,step text,kind text,result jsonb,
+        CONSTRAINT demand_meta_paused_namespace_steps CHECK(kind IN ('intent','confirmed','revoked')),
+        UNIQUE(tenant_id,product,policy_key,step,kind));
+      ALTER TABLE bci_dev.tenant_memberships ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE bci_dev.tenant_memberships FORCE ROW LEVEL SECURITY;
+      ALTER TABLE bci_dev.demand_meta_pilot_events ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE bci_dev.demand_meta_pilot_events FORCE ROW LEVEL SECURITY;
+      INSERT INTO bci_dev.tenant_memberships VALUES ('${scope.tenantId}','${scope.principalId}','demand',true,NULL);`);
+    await db.query("SELECT set_config('demand_operator.tenant_id',$1,false),set_config('demand_operator.principal_id',$2,false),set_config('demand_operator.plan_sha256',$3,false),set_config('demand_operator.append_until',$4,false)",
+      [scope.tenantId,scope.principalId,plan.planSha256,expiry.replace('.000Z','Z')]);
+    await db.exec(sql);
+    assert.equal((await db.query('SELECT rolcanlogin FROM pg_roles WHERE rolname=$1',[role])).rows[0].rolcanlogin,false);
+    await db.exec('ALTER ROLE bros_demand_paused_plan_writer LOGIN; SET SESSION AUTHORIZATION bros_demand_paused_plan_writer');
+    const tx=work=>db.transaction(t=>work((q,p)=>t.query(q,Array.from(p))));
+    const make=(overrides={})=>createBoundedPausedTrial({
+      environment:f.env,transaction:tx,grant:{...scope,planSha256:plan.planSha256,appendUntil:expiry},
+      transport:f.transport,reauthorize:async()=>{},now:()=>now,verifyCreativeForPlan:verifyMockCreativePlan,...overrides,
+    });
+    // The fixture's model clock is historical and its DBA clock is real. Set an
+    // app expiry near the fixture clock; SQL uses only its separately-configured real expiry.
+    const open=(overrides={})=>make({grant:{...scope,planSha256:plan.planSha256,appendUntil:new Date(now+3600000).toISOString()},...overrides});
+    const submits=()=>f.calls.filter(x=>x.init.method==='POST');
+    assert.throws(()=>open().stage({...scope,principalId:scope.tenantId},raw,plan.planSha256),/SINGLE_PAUSED_PLAN_REQUIRED/);
+    assert.throws(()=>open().stage(scope,raw,'f'.repeat(64)),/SINGLE_PAUSED_PLAN_REQUIRED/);
+    assert.throws(()=>open({grant:{...scope,planSha256:plan.planSha256,appendUntil:new Date(now).toISOString()}})
+      .stage(scope,raw,plan.planSha256),/SINGLE_PAUSED_WINDOW_CLOSED/);
+    await assert.rejects(()=>open({environment:{...f.env,BROS_DEMAND_META_PAUSED_APPROVED_PLAN_SHA256:undefined}})
+      .stage(scope,raw,plan.planSha256),/PAUSED_PLAN_OWNER_APPROVAL_REQUIRED/);
+    await assert.rejects(()=>open({verifyCreativeForPlan:async()=>null}).stage(scope,raw,plan.planSha256),/PAUSED_CREATIVE_EVIDENCE_REQUIRED/);
+    assert.equal(submits().length,0);
+    const trial=open();
+    assert.equal((await trial.stage(scope,raw,plan.planSha256)).completedSteps,1);
+    assert.equal((await trial.stage(scope,raw,plan.planSha256)).completedSteps,2);
+    f.interruptCreative();
+    await assert.rejects(()=>trial.stage(scope,raw,plan.planSha256),/RECONCILE_REQUIRED/);
+    assert.equal(submits().length,3);
+    await db.close(); db=new PGlite(dir,{database});
+    await db.exec('SET SESSION AUTHORIZATION bros_demand_paused_plan_writer');
+    const resumed=open();
+    await assert.rejects(()=>resumed.stage(scope,raw,plan.planSha256),/RECONCILE_REQUIRED/);
+    assert.equal(submits().length,3);
+    const unresolved=[...f.objects].find(([,obj])=>obj.object_story_spec);
+    assert.ok(unresolved);
+    const [creativeId,creative]=unresolved;
+    f.objects.delete(creativeId); // Model a transient, uncertain provider listing.
+    const hold=await resumed.reconcile(scope,raw,plan.planSha256);
+    assert.equal(hold.status,'RECOVERY_HELD');
+    assert.equal(hold.canContinue,false);
+    assert.equal(hold.recoveryReceipt,undefined);
+    assert.equal(submits().length,3);
+    f.objects.set(creativeId,creative);
+    assert.equal((await resumed.reconcile(scope,raw,plan.planSha256)).canContinue,true);
+    assert.equal(submits().length,3);
+    const complete=await resumed.stage(scope,raw,plan.planSha256);
+    assert.equal(complete.status,'CREATED_PAUSED_VERIFIED');
+    assert.equal(complete.spendAuthorized,false);
+    assert.equal(complete.activationAvailable,false);
+    for(const k of ['campaign','adset','ad_a'])assert.equal(f.objects.get(complete.objects[k]).status,'PAUSED');
+    assert.equal(Object.keys(complete.objects).length,4);
+    assert.equal((await resumed.reconcile(scope,raw,plan.planSha256)).status,'CREATED_PAUSED_VERIFIED');
+    assert.equal((await resumed.stage(scope,raw,plan.planSha256)).status,'CREATED_PAUSED_VERIFIED');
+    assert.equal(submits().length,4);
+    assert.deepEqual(submits().map(x=>x.url.pathname.split('/').at(-1)),['campaigns','adsets','adcreatives','ads']);
+  }finally{
+    if(db&&!db.closed)await db.close();
+    if(dirname(dir)!==base)throw Error('Unexpected disposable database path');
+    await rm(dir,{recursive:true,force:true});
+  }
 });

@@ -1,0 +1,21 @@
+# DEMAND: single-plan PAUSED trial handoff
+
+**Status: offline rehearsal only. Do not enable the live Preview execution route or activate a campaign based on this document.**
+
+- The bounded adapter uses DEMAND's own Meta application and the dedicated append-only DEMAND journal. It accepts one frozen owner, workspace, plan hash and append window of at most 24 hours. It requires the normal separate owner execution approval and authoritative creative proof.
+- A provider timeout or failed readback leaves an intent in the journal. Reconcile against the exact provider object instead of submitting again. If no exact creative is visible, stay on hold. This adapter cannot use the separate creative retry namespace and exposes no activation, budget update, or delete.
+- Live Preview is deliberately unchanged: the adapter is not connected to the hosted route, no writer credentials or roles have been enabled, and the owner-signed JPG v01 review receipt is not execution evidence.
+
+## To rehearse offline
+
+Point `PGLITE_QA_MODULE` to the file URL of the installed local PGlite module. Run:
+
+```sh
+node --test tests/meta-paused-campaign.test.mjs
+```
+
+The single-plan test uses a disposable on-disk PostgreSQL database, the real campaign service, fixture creative approval and an in-memory Meta transport. It interrupts readback after a simulated creative submit, closes/reopens PostgreSQL, refuses duplicate submission, holds while the creative is not visible, then reconciles through reads and finishes the paused ad. Check that the single-plan test is not reported skipped.
+
+## Before any real test
+
+Obtain independent execution-grade creative evidence for the same JPG/copy/Meta image and exact plan; provision and verify the short-lived writer for that plan only; use the DEMAND credential rather than BCI's; obtain explicit owner approval for creating one PAUSED campaign with its ad set, creative and ad in BOLEHEJAS SOLUTIONS Ads. No publishing or spend. If the reviewed dates or window have expired, prepare a newly dated draft without silently reusing the old proof or approval.
