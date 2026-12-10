@@ -203,3 +203,22 @@ test("standalone image comparison runs only after signed original review and can
   }
   assert.equal(comparisons,1);
 });
+test("owner-approved archived B check is exact, review only, and expires",async()=>{
+  let comparisons=0, clock=now;
+  const handler=createPausedCampaignHttpHandler({
+    enabled:()=>true,authorize:async()=>scope,now:()=>clock,
+    registeredImageReview:{imageHash:draft.imageHash,referenceSha256:mediaSha256,expiresAt:now+1000},
+    service:()=>({matchReviewedImage:async (i,s)=>{
+      comparisons++;assert.equal(i,draft.imageHash);assert.equal(s,mediaSha256);return "EXACT_BYTES";
+    }}),
+  });
+  const send=(body)=>new Request("https://demand.example/api/internal/demand-meta-campaigns",{method:"POST",headers:{
+    Authorization:"Bearer "+jwt,Origin:"https://demand.example","Content-Type":"application/json"},body:JSON.stringify(body)});
+  const action="review_registered_creative_b";
+  assert.equal((await handler(send({action,imageHash:"b".repeat(32)}))).status,400);
+  const sample=await handler(send({action}));assert.equal(sample.status,200);
+  assert.deepEqual(await sample.json(),{source:"BROS_DEMAND_ARCHIVED_B_REFERENCE",metaImageMatch:"EXACT_BYTES",
+    contentApprovalVerified:false,metaUploadAllowed:false,campaignExecutionAllowed:false});
+  clock=now+1000;assert.equal((await handler(send({action}))).status,404);
+  assert.equal(comparisons,1);
+});

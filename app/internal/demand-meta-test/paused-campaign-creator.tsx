@@ -14,7 +14,7 @@ const blockers:Record<string,string>={PAUSED_CREATION_NOT_ENABLED:'Paused campai
   META_MANAGEMENT_OR_IMAGE_LIBRARY_UNVERIFIED:'The current Meta connection or image library could not be verified.',
   META_ACCOUNT_IMAGE_OR_IDENTITIES_UNVERIFIED:'Meta could not confirm the account, selected image or Malaysia identity mapping.',
   LEDGER_UNAVAILABLE_OR_RECONCILIATION_REQUIRED:'The campaign journal is unavailable or an earlier operation needs reconciliation.'};
-export default function PausedCampaignCreator({getToken,signedIn,onSessionExpired}:{getToken:()=>Promise<string>;signedIn:boolean;onSessionExpired:()=>void}){
+export default function PausedCampaignCreator({getToken,signedIn,onSessionExpired,archivedBReview=false}:{archivedBReview?:boolean;getToken:()=>Promise<string>;signedIn:boolean;onSessionExpired:()=>void}){
   const [name,setName]=useState(''),[budget,setBudget]=useState('140.00'),[days,setDays]=useState(7);
   const [start,setStart]=useState(new Date(Date.now()+9*3600000).toISOString().slice(0,16));
   const [url,setUrl]=useState('https://bros.bolehejas.com/'),[text,setText]=useState(''),[headline,setHeadline]=useState(''),[description,setDescription]=useState('');
@@ -69,6 +69,17 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
       setPreview(data);setUncertain(!!localStorage.getItem('bros-demand-paused:'+data.plan.planSha256));
       setNotice(data.canCreate?'Exact campaign plan checked. Review the details before creating it.':'Review prepared; resolve the requirements shown below.');}
     catch(e){setPreview(null);setNotice(e instanceof Error?e.message:'Review unavailable.');}finally{setBusy(false);}}
+  async function reviewRegisteredB(){
+    if(busy||!signedIn)return;
+    setBusy(true);setCreativeReview(null);setCreativeNotice('Comparing only the registered Kreatif B image.');
+    try{
+      const r=await request({action:'review_registered_creative_b'});
+      if(r.source!=='BROS_DEMAND_ARCHIVED_B_REFERENCE'||r.contentApprovalVerified!==false||r.metaUploadAllowed!==false||r.campaignExecutionAllowed!==false)throw Error();
+      setCreativeNotice(r.metaImageMatch==='EXACT_BYTES'?'Kreatif B matches the archived file fingerprint. No CONTENT or campaign approval was issued.':
+        r.metaImageMatch==='DIFFERENT_BYTES'?'Kreatif B on Meta differs byte for byte from the archived file. No CONTENT or campaign approval was issued.':
+        'Meta did not provide verifiable image bytes for Kreatif B. No match was certified.');
+    }catch{setCreativeNotice('Kreatif B archive comparison is unavailable.');}finally{setBusy(false);}
+  }
   async function reviewCreative(){
     if(busy||!signedIn)return;
     setBusy(true);setCreativeReview(null);setCreativeNotice('Checking the original and its reuse approval…');
@@ -153,6 +164,7 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
     <button type='button' disabled={!signedIn||busy||!image||!name||!text||!headline} onClick={review}>Review exact campaign plan</button>
     {signedIn&&<fieldset>
       <legend>Verify an approved CONTENT original</legend>
+      {archivedBReview&&<button type='button' disabled={busy} onClick={reviewRegisteredB}>Compare archived Kreatif B</button>}
       <label>CONTENT asset ID<input value={assetId} maxLength={128} disabled={busy}
         onChange={e=>{clearCreativeReview();setAssetId(e.target.value);}}/></label>
       <label>CONTENT asset version<input value={creativeVersion} maxLength={128} disabled={busy}
