@@ -52,11 +52,15 @@ export function createPausedCampaignService(deps:Deps){
       return plan;
     }
   }
+  const inspectConnection=()=>inspectMetaConnection('write',env,deps.transport,deps.now(),deps.application);
+  function connectedProvider(){
+    if(!env.META_ADS_MANAGEMENT_TOKEN||!env.META_APP_SECRET)throw Error('META_MANAGEMENT_CONNECTION_NOT_VERIFIED');
+    return createPausedCampaignProvider(env.META_ADS_MANAGEMENT_TOKEN,env.META_APP_SECRET,deps.transport);
+  }
   async function provider(){
     if(config.managementCredentialConflict)throw Error('MANAGEMENT_CREDENTIAL_CONFLICT');
-    const status=await inspectMetaConnection('write',env,deps.transport,deps.now(),deps.application);
-    if(status.status!=='READY'||!env.META_ADS_MANAGEMENT_TOKEN||!env.META_APP_SECRET)throw Error('META_MANAGEMENT_CONNECTION_NOT_VERIFIED');
-    return createPausedCampaignProvider(env.META_ADS_MANAGEMENT_TOKEN,env.META_APP_SECRET,deps.transport);
+    if((await inspectConnection()).status!=='READY')throw Error('META_MANAGEMENT_CONNECTION_NOT_VERIFIED');
+    return connectedProvider();
   }
   return {
     reconcile:async(scope:PilotScope,draft:unknown,expectedHash:string,authorization:string)=>{
@@ -150,10 +154,14 @@ export function createPausedCampaignService(deps:Deps){
     readiness:async()=>{
       const f=flags(),missing=[...(!f.enabled?['PAUSED_CREATION_NOT_ENABLED']:[]),...(!f.ledger?['CREATOR_LEDGER_NOT_REVIEWED']:[])];
       if(!deps.verifyCreativeForPlan)missing.push(creativeBlocker);
-      let images:{items:{hash:string;name:string}[];partial:boolean}|null=null,connectionVerified=false;
-      try{images=await(await provider()).images();connectionVerified=true;}catch{missing.push('META_MANAGEMENT_OR_IMAGE_LIBRARY_UNVERIFIED');}
+      const connection=config.managementCredentialConflict ? null : await inspectConnection();
+      const connectionVerified=connection?.status==='READY';
+      let images:{items:{hash:string;name:string}[];partial:boolean}|null=null;
+      if(connectionVerified){try{images=await connectedProvider().images();}catch{/* separate from connection */}}
+      if(!connectionVerified||!images)missing.push('META_MANAGEMENT_OR_IMAGE_LIBRARY_UNVERIFIED');
       return {source:'BROS_DEMAND_PAUSED_CREATOR',maximumBudgetMinor:cap(),currency:'MYR',missing,
-        images,connectionVerified,activationAvailable:false};
+        images,connectionVerified,connectionReason:connection?.reason??'META_MANAGEMENT_TOKEN_CONFIGURATION_CONFLICT',
+        connectionPhase:connection?.providerFailure?.phase??null,activationAvailable:false};
     },
     preview:async(scope:PilotScope,draft:unknown)=>{
       const plan=await planFor(scope,draft),f=flags();

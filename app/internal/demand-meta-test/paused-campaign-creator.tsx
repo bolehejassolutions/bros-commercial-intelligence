@@ -51,8 +51,16 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
   async function connect(){if(busy)return;setBusy(true);try{const data=await request();
     if(data.source!=='BROS_DEMAND_PAUSED_CREATOR'||data.activationAvailable!==false)throw Error('Unexpected creator response.');
     setImages(data.images?.items||[]);setSetup(data.missing);
+    if(!data.connectionVerified){
+      const code=typeof data.connectionReason==='string'&&/^[A-Z_]+$/.test(data.connectionReason)?data.connectionReason:'UNVERIFIED';
+      const phase=['token','app','app_ownership','account'].includes(data.connectionPhase)?' / '+data.connectionPhase:'';
+      setNotice('Meta connection not verified ('+code+phase+'). No campaign changed.');return;
+    }
+    if(data.missing.includes('CREATOR_LEDGER_NOT_REVIEWED')){
+      setNotice('Meta connection verified. '+(data.images?'Image library verified. ':'Image library unverified. ')+'Campaign creation is locked.');return;
+    }
     const ledger=await request({action:'verify_ledger'});
-    setNotice(data.connectionVerified&&ledger.status==='VERIFIED_PASS'&&ledger.probeRolledBack===true?
+    setNotice(data.images&&ledger.status==='VERIFIED_PASS'&&ledger.probeRolledBack===true?
       'Meta connection, image library and scoped campaign journal verified. Complete the campaign below.':'Setup could not be fully confirmed.');}
     catch(e){setNotice(e instanceof Error?e.message:'Connection unavailable.');}finally{setBusy(false);}}
   async function review(){if(busy)return;setBusy(true);setApproved(false);setResult(null);
