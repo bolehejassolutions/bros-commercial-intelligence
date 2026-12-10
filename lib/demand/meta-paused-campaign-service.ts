@@ -1,4 +1,4 @@
-import {inspectMetaConnection} from '../marketing-operator/meta-connection.ts';
+import {inspectMetaConnection,type MetaApplication} from '../marketing-operator/meta-connection.ts';
 import {pilotMetaConfiguration} from './meta-pilot-environment.ts';
 import {createPausedCampaignProvider} from './meta-paused-campaign-provider.ts';
 import {demandCampaignBudgetCap,preparePausedCampaignPlan,restorePausedCampaignPlan,type PausedCampaignPlan} from './meta-paused-campaign-plan.ts';
@@ -11,7 +11,7 @@ const steps=['campaign','adset','creative_a','ad_a'] as const;
 type CreativeIntake=Awaited<ReturnType<ReturnType<typeof createDemandCreativeAdmission>>>;
 type VerifiedCreativePlan=Readonly<{intake:CreativeIntake;reviewDigest:string;
   planSha256:string;accountId:string;imageHash:string}>;
-type Deps={environment:NodeJS.ProcessEnv;ledger:(scope:PilotScope,sha:string)=>ReturnType<typeof createPilotLedger>;
+type Deps={environment:NodeJS.ProcessEnv;application?:MetaApplication;ledger:(scope:PilotScope,sha:string)=>ReturnType<typeof createPilotLedger>;
   reauthorize:()=>Promise<void>;now:()=>number;transport?:typeof fetch;verifyLedger?:(scope:PilotScope)=>Promise<unknown>;
   /** Trusted server adapter: perform fresh immutable CONTENT admission and verify authoritative
    * evidence binding the approved copy and original media to this exact plan and Meta account image.
@@ -19,7 +19,7 @@ type Deps={environment:NodeJS.ProcessEnv;ledger:(scope:PilotScope,sha:string)=>R
    */
   verifyCreativeForPlan?:(scope:PilotScope,plan:PausedCampaignPlan)=>Promise<VerifiedCreativePlan|null>};
 export function createPausedCampaignService(deps:Deps){
-  const config=pilotMetaConfiguration(deps.environment),env=config.environment;
+  const config=pilotMetaConfiguration(deps.environment,deps.application),env=config.environment;
   const cap=()=>demandCampaignBudgetCap(env);
   const flags=()=>({enabled:env.BROS_DEMAND_META_PAUSED_CREATE==='operator-approved-v1',
     ledger:env.BROS_DEMAND_META_CREATOR_LEDGER==='reviewed-v1'});
@@ -54,7 +54,7 @@ export function createPausedCampaignService(deps:Deps){
   }
   async function provider(){
     if(config.managementCredentialConflict)throw Error('MANAGEMENT_CREDENTIAL_CONFLICT');
-    const status=await inspectMetaConnection('write',env,deps.transport,deps.now());
+    const status=await inspectMetaConnection('write',env,deps.transport,deps.now(),deps.application);
     if(status.status!=='READY'||!env.META_ADS_MANAGEMENT_TOKEN||!env.META_APP_SECRET)throw Error('META_MANAGEMENT_CONNECTION_NOT_VERIFIED');
     return createPausedCampaignProvider(env.META_ADS_MANAGEMENT_TOKEN,env.META_APP_SECRET,deps.transport);
   }

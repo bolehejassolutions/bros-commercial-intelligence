@@ -27,7 +27,7 @@ export function createDemandPausedCampaignRuntimeHandler(runtime:CampaignRuntime
     enabled:runtime.enabled, providerActionsEnabled:runtime.providerActionsEnabled,
     authorize:runtime.authorize, creativeReview:()=>source()?.review??null, readAcq,
     service:(_scope,reauthorize,jwt)=>createPausedCampaignService({
-      environment:process.env,reauthorize,now:Date.now,
+      environment:process.env,application:standalone ? 'demand' : 'bci',reauthorize,now:Date.now,
       verifyLedger:runtime.verifyCampaignLedger,
       verifyCreativeForPlan:standalone ? createPausedCreativeProofVerifier({
         approval:()=>({receipt:process.env.BROS_DEMAND_PAUSED_CREATIVE_BINDING,
