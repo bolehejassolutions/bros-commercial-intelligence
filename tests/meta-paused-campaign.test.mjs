@@ -441,7 +441,7 @@ test("rollback-only Preview can review but cannot claim a durable journal or iss
   assert.equal(f.calls.filter(x=>x.init.method==="POST").length,0);
 });
 
-test('DEMAND single-plan path survives interruption with a durable restricted journal (offline Meta)',{skip:!process.env.PGLITE_QA_MODULE},async()=>{
+for(const kind of ['PNG','JPG']) test('DEMAND '+kind+' single-plan path survives interruption with a durable restricted journal (offline Meta)',{skip:!process.env.PGLITE_QA_MODULE},async()=>{
   const moduleUrl=process.env.PGLITE_QA_MODULE;
   assert.ok(moduleUrl.startsWith('file:'));
   const {PGlite}=await import(moduleUrl);
@@ -451,9 +451,13 @@ test('DEMAND single-plan path survives interruption with a durable restricted jo
   let db;
   try{
     const at=Date.now(), expiry=new Date(Math.floor((at+3600000)/1000)*1000).toISOString();
-    const raw=draft(); // Known test fixture, not owner's execution approval.
+    const raw={...draft(),...(kind==='JPG'?{imageHash:exactJpgReuse.imageHash}:{})}; // Synthetic plan only.
     const plan=preparePausedCampaignPlan(scope,raw,14000,now);
-    const f=fixture(false,plan.planSha256,async()=>{},true);
+    const f=fixture(false,plan.planSha256,async()=>{},true,plan.imageHash);
+    const proof={state:'PAUSED_JPG_CREATIVE_ELIGIBILITY_VERIFIED',planSha256:plan.planSha256,imageHash:plan.imageHash,
+      expiresAt:new Date(now+3600000).toISOString(),creationAuthorized:false,activationAuthorized:false,spendAuthorized:false};
+    const creative=kind==='JPG'?{verifyJpgEligibilityForPlan:async(s,p)=>s.tenantId===scope.tenantId&&s.principalId===scope.principalId&&p.planSha256===plan.planSha256?proof:null}
+      :{verifyCreativeForPlan:verifyMockCreativePlan};
     const sql=await readFile(new URL('../docs/DEMAND_DEV_ONE_PLAN_JOURNAL_REVIEW_ONLY.sql',import.meta.url),'utf8');
     db=new PGlite(dir);
     await db.exec('CREATE DATABASE bros_intelligence_dev');
@@ -477,7 +481,7 @@ test('DEMAND single-plan path survives interruption with a durable restricted jo
     const tx=work=>db.transaction(t=>work((q,p)=>t.query(q,Array.from(p))));
     const make=(overrides={})=>createBoundedPausedTrial({
       environment:f.env,transaction:tx,grant:{...scope,planSha256:plan.planSha256,appendUntil:expiry},
-      transport:f.transport,reauthorize:async()=>{},now:()=>now,verifyCreativeForPlan:verifyMockCreativePlan,...overrides,
+      transport:f.transport,reauthorize:async()=>{},now:()=>now,...creative,...overrides,
     });
     // The fixture's model clock is historical and its DBA clock is real. Set an
     // app expiry near the fixture clock; SQL uses only its separately-configured real expiry.
@@ -489,7 +493,7 @@ test('DEMAND single-plan path survives interruption with a durable restricted jo
       .stage(scope,raw,plan.planSha256),/SINGLE_PAUSED_WINDOW_CLOSED/);
     await assert.rejects(()=>open({environment:{...f.env,BROS_DEMAND_META_PAUSED_APPROVED_PLAN_SHA256:undefined}})
       .stage(scope,raw,plan.planSha256),/PAUSED_PLAN_OWNER_APPROVAL_REQUIRED/);
-    await assert.rejects(()=>open({verifyCreativeForPlan:async()=>null}).stage(scope,raw,plan.planSha256),/PAUSED_CREATIVE_EVIDENCE_REQUIRED/);
+    await assert.rejects(()=>open(kind==='JPG'?{verifyJpgEligibilityForPlan:async()=>null}:{verifyCreativeForPlan:async()=>null}).stage(scope,raw,plan.planSha256),/PAUSED_CREATIVE_EVIDENCE_REQUIRED/);
     assert.equal(submits().length,0);
     const trial=open();
     assert.equal((await trial.stage(scope,raw,plan.planSha256)).completedSteps,1);
