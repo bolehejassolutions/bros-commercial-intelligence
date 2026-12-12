@@ -15,6 +15,9 @@ on:
       - 'docs/sql-proposals/CONTENT_DEV_GENERATED_OUTPUT_WRITER_V1_NOT_APPLIED.sql'
       - 'docs/sql-proposals/CONTENT_ISOLATED_HOSTED_JOB_REVIEW_ONLY.sql'
       - 'docs/sql-proposals/CONTENT_HOSTED_ACCESS_PREFLIGHT.sql'
+      - 'docs/sql-proposals/CONTENT_OWNER_RELEASE_FOUNDATION.sql'
+      - 'docs/sql-proposals/CONTENT_OWNER_RELEASE_LOCKED_ACL.sql'
+      - 'docs/sql-proposals/CONTENT_OWNER_RUNTIME_ROLE_CHECK.sql'
       - 'docs/sql-proposals/CONTENT_DEV_IMPORT_LINEAGE_PREFLIGHT.sql'
       - 'lib/content/neon-content-generated-output-writer.ts'
       - 'lib/content/neon-content-replay-integrity.ts'
@@ -183,3 +186,63 @@ jobs:
           export CONTENT_PG_INTEGRATION_CI='disposable_only'
           export CONTENT_PG_EXACT_CANDIDATE='1'
           node --test tests/postgres/content-job-reviewed-plan.integration.test.mjs
+
+  standalone-owner-candidate:
+    name: Exact standalone CONTENT foundation and ACL (disposable PostgreSQL 18)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_only_postgres
+          POSTGRES_DB: bros_intelligence_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bros_intelligence_dev"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rehearse exact blank owner schema and both access phases
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Hardcoded loopback fixture. Never use hosted credentials or env overrides.
+          export PGPASSWORD=ci_only_postgres
+          db='postgresql://postgres@127.0.0.1:5432/bros_intelligence_dev'
+          psql_local() { psql "$db" -X -v ON_ERROR_STOP=1 "$@"; }
+          test "$(psql_local -Atqc "SELECT current_database() || ':' || (current_setting('server_version_num')::int / 10000)")" = 'bros_intelligence_dev:18'
+          psql_local -c 'CREATE ROLE bros_intelligence_dev_owner NOLOGIN SUPERUSER'
+          # Superuser fixture role is CI-only, needed to model the managed schema owner.
+          owner_psql() { PGOPTIONS='-c role=bros_intelligence_dev_owner' psql "$db" -X -v ON_ERROR_STOP=1 "$@"; }
+          owner_psql -1 -f docs/sql-proposals/CONTENT_OWNER_RELEASE_FOUNDATION.sql
+          owner_psql -1 -f docs/sql-proposals/CONTENT_OWNER_RELEASE_LOCKED_ACL.sql
+          baseline() { psql_local -At -F '|' -f docs/sql-proposals/CONTENT_HOSTED_ACCESS_PREFLIGHT.sql; }
+          runtime() { psql_local -At -F '|' -f docs/sql-proposals/CONTENT_OWNER_RUNTIME_ROLE_CHECK.sql; }
+          test "$(baseline)" = 'READY_FOR_ACCESS_REVIEW|t|t|t|t|t|t'
+          test "$(runtime)" = 'NOT_READY|t|f'
+          test "$(psql_local -Atqc "SELECT count(*) FROM pg_policies WHERE schemaname IN ('content_dev','bci_dev')")" = 26
+          test "$(psql_local -Atqc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('content_dev','bci_dev') AND c.relkind='r' AND c.relrowsecurity AND c.relforcerowsecurity")" = 8
+          # LOGIN attributes only on this disposable instance; no passwords or hosted access.
+          psql_local <<'SQL'
+          ALTER ROLE content_dev_reader_v2 LOGIN;
+          ALTER ROLE content_dev_draft_writer_v2 LOGIN;
+          ALTER ROLE content_dev_job_writer_v2 LOGIN;
+          ALTER ROLE content_dev_job_plan_worker_v1 LOGIN;
+          SQL
+          test "$(baseline)" = 'NOT_READY|t|f|t|t|t|t'
+          test "$(runtime)" = 'RUNTIME_ROLE_SHAPE_OK_NOT_AUTHORIZATION|t|t'
+          psql_local -c 'ALTER ROLE content_dev_draft_writer_v2 NOLOGIN'
+          test "$(runtime)" = 'NOT_READY|t|f'
+          psql_local -c 'ALTER ROLE content_dev_draft_writer_v2 LOGIN'
+          psql_local -c 'GRANT content_dev_reader_v2 TO content_dev_draft_writer_v2'
+          test "$(runtime)" = 'NOT_READY|t|f'
+          psql_local -c 'REVOKE content_dev_reader_v2 FROM content_dev_draft_writer_v2'
+          test "$(runtime)" = 'RUNTIME_ROLE_SHAPE_OK_NOT_AUTHORIZATION|t|t'
+          echo 'PASS: exact owner foundation and ACL; separate locked and runtime role shape; negative role checks'
+          psql_local -f tests/postgres/content-owner-credit-rehearsal.sql
+          echo 'PASS: synthetic opening snapshot, replay and rollback; all four runtime roles denied ledger access'
