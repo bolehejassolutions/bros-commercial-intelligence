@@ -23,3 +23,7 @@ Obtain independent execution-grade creative evidence for the same JPG/copy/Meta 
 ## Separate JPG creative approval verifier (preparation only)
 
 The v01 browser review receipt is intentionally rejected by the new verifier, even with its original valid review key. Future creative evidence needs a distinctly signed payload from a separately trusted approval key. It is valid only for the pinned Preview host, reviewer, workspace, exact plan, Meta account, and original/Meta JPG pair, within its short expiry. The verifier checks exact ICC-only readback again and returns creative eligibility only. It cannot approve campaign creation, activation, or spend. No real issuer/key, hosted route, or writer permission is installed by this change. The existing PNG/exact-byte path remains unchanged.
+
+## Fresh plan registration (engineering only)
+
+The historical JPG review remains expired. A future server-owned creative eligibility registration must contain the exact new plan digest, tenant, reviewer, registration time and expiry (maximum 24 hours); it must not be sourced from client input or a receipt. The distinct receipt must be issued within that registration window, expire within one hour and before the registration expires, and bind the unchanged original/Meta JPG pair. The previous plan digest is explicitly rejected for renewal. This change does not install a registration, issuer, key, writer or hosted execution connection, and does not authorize any action.

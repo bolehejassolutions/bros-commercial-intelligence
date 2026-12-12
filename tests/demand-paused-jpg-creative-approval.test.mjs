@@ -58,3 +58,43 @@ test('accepts the original real JPEG pair with a fixture signature but never aut
   assert.equal(await verifyPausedJpgCreativeApproval(issue(),{...context,now:()=>clock,
     readExactRendition:async()=>{clock=now+60000;return {source,rendition};}}),null);
 });
+test('fresh server registration never rolls forward an old receipt or trusts a caller plan',async()=>{
+  const {ctx,issue}=base();
+  const freshNow=Date.parse('2026-12-13T00:00:00Z');
+  const registration={...scope,planSha256:'c'.repeat(64),
+    registeredAt:new Date(freshNow-1000).toISOString(),expiresAt:new Date(freshNow+600000).toISOString()};
+  const freshPayload={...payload,planSha256:registration.planSha256,
+    issuedAt:new Date(freshNow).toISOString(),expiresAt:new Date(freshNow+60000).toISOString()};
+  let reads=0;
+  const context={...ctx,planSha256:registration.planSha256,now:()=>freshNow,
+    freshPlanRegistration:registration,readExactRendition:async()=>{reads++;throw Error('fixture no bytes');}};
+  for(const [raw,changes] of [
+    [issue(),{}],
+    [issue(freshPayload),{freshPlanRegistration:undefined}],
+    [issue(freshPayload),{freshPlanRegistration:{...registration,reviewerId:scope.tenantId}}],
+    [issue(freshPayload),{freshPlanRegistration:{...registration,planSha256:exactJpgReuse.planSha256}}],
+    [issue(freshPayload),{freshPlanRegistration:{...registration,expiresAt:new Date(freshNow).toISOString()}}],
+    [issue(freshPayload),{freshPlanRegistration:{...registration,expiresAt:new Date(freshNow+86400000).toISOString()}}],
+    [issue({...freshPayload,issuedAt:new Date(freshNow-2000).toISOString()}),{}],
+    [issue({...freshPayload,expiresAt:new Date(freshNow+660000).toISOString()}),{}],
+  ]) assert.equal(await verifyPausedJpgCreativeApproval(raw,{...context,...changes}),null);
+  assert.equal(reads,0);
+  assert.equal(await verifyPausedJpgCreativeApproval(issue(freshPayload),context),null);
+  assert.equal(reads,1,'valid fresh receipt reaches media check but cannot pass without matching bytes');
+});
+test('fresh exact-plan registration verifies the unchanged real JPG pair only',{skip:!dir},async()=>{
+  const {ctx,issue}=base();
+  const freshNow=Date.parse('2026-12-13T00:00:00Z');
+  const registration={...scope,planSha256:'c'.repeat(64),
+    registeredAt:new Date(freshNow-1000).toISOString(),expiresAt:new Date(freshNow+600000).toISOString()};
+  const source=await readFile(join(dir,'BROS_SELL_Saya_Fikir_Dulu_Draf_v01.jpg'));
+  const rendition=await readFile(join(dir,'meta-readback-52180a6b.jpg'));
+  const result=await verifyPausedJpgCreativeApproval(issue({...payload,planSha256:registration.planSha256,
+    issuedAt:new Date(freshNow).toISOString(),expiresAt:new Date(freshNow+60000).toISOString()}),
+    {...ctx,planSha256:registration.planSha256,now:()=>freshNow,freshPlanRegistration:registration,
+      readExactRendition:async()=>({source,rendition})});
+  assert.equal(result?.planSha256,registration.planSha256);
+  assert.equal(result?.creationAuthorized,false);
+  assert.equal(result?.activationAuthorized,false);
+  assert.equal(result?.spendAuthorized,false);
+});
