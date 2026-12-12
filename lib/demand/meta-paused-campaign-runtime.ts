@@ -11,10 +11,11 @@ import { demandContentReusePublicKey } from "./content-creative-reader.ts";
 import { createPausedCreativeProofVerifier } from "./paused-creative-proof.ts";
 import { createHostedJpgEligibilityVerifier } from "./hosted-jpg-eligibility.ts";
 
+import type {DurableJournalPreflight} from "./hosted-durable-journal-preflight.ts";
 import type {PreviewJournalReview} from "./preview-journal-policy-review.ts";
 import type {PilotScope} from "./meta-pilot-ledger.ts";
 
-type CampaignRuntime = Pick<typeof demandMetaPilotRuntime,"enabled"|"providerActionsEnabled"|"authorize"|"authorizeContentDemand"|"campaignTransaction"|"verifyCampaignLedger"> & {inspectJournal?:(scope:PilotScope,hash:string)=>Promise<PreviewJournalReview|null>};
+type CampaignRuntime = Pick<typeof demandMetaPilotRuntime,"enabled"|"providerActionsEnabled"|"authorize"|"authorizeContentDemand"|"campaignTransaction"|"verifyCampaignLedger"> & {inspectJournal?:(scope:PilotScope,hash:string)=>Promise<PreviewJournalReview|null>;inspectDurableJournal?:(scope:PilotScope,hash:string)=>Promise<DurableJournalPreflight>};
 
 export function createDemandPausedCampaignRuntimeHandler(runtime:CampaignRuntime,
   readAcq?:Parameters<typeof createPausedCampaignHttpHandler>[0]["readAcq"], standalone=false) {
@@ -44,6 +45,7 @@ export function createDemandPausedCampaignRuntimeHandler(runtime:CampaignRuntime
     authorize:runtime.authorize, creativeReview:()=>source()?.review??null, readAcq,
     verifyReviewedMetaImage:standalone, registeredRenditionReview:standalone,
     inspectJournal:standalone?runtime.inspectJournal:undefined,
+    inspectDurableJournal:standalone?runtime.inspectDurableJournal:undefined,
     authorizeJpgReview:standalone?runtime.authorizeContentDemand:undefined,
     jpgReviewOwnerKey:standalone?reviewOwnerKey:undefined,
     verifyJpgEligibility:standalone?createHostedJpgEligibilityVerifier({

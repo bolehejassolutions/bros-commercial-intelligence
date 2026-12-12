@@ -1,5 +1,6 @@
 import "server-only";
 import {inspectPreviewJournal} from "./preview-journal-policy-review.ts";
+import {inspectHostedDurableJournal,type DurableJournalPreflight} from "./hosted-durable-journal-preflight.ts";
 import { createDemandOperatorStatusHandler } from "./meta-operator-http.ts";
 import { Pool } from "pg";
 import { createNeonAuthPrincipalVerifier, type NeonAuthVerifyStage } from "../bci/neon-auth-principal.ts";
@@ -270,7 +271,7 @@ export const demandMetaPilotRuntime = {
 
 /** Standalone gets only the PAUSED creator dependencies, not the legacy routes. */
 export function createStandaloneCampaignRuntime(admitted: () => boolean): Pick<typeof demandMetaPilotRuntime,
-  "enabled"|"providerActionsEnabled"|"authorize"|"authorizeContentDemand"|"campaignTransaction"|"verifyCampaignLedger"> & {inspectJournal:(scope:import("./meta-pilot-ledger.ts").PilotScope,hash:string)=>ReturnType<typeof inspectPreviewJournal>} {
+  "enabled"|"providerActionsEnabled"|"authorize"|"authorizeContentDemand"|"campaignTransaction"|"verifyCampaignLedger"> & {inspectJournal:(scope:import("./meta-pilot-ledger.ts").PilotScope,hash:string)=>ReturnType<typeof inspectPreviewJournal>; inspectDurableJournal:(scope:import("./meta-pilot-ledger.ts").PilotScope,hash:string)=>Promise<DurableJournalPreflight>} {
   const authorize=async (jwt:string)=>{
     if(!admitted())throw Error("DEMAND_SESSION_REJECTED");
     return authorizeDemandOperator(jwt,admitted);
@@ -288,6 +289,17 @@ export function createStandaloneCampaignRuntime(admitted: () => boolean): Pick<t
     }
     return journalPool;
   }
+  let durablePool:Pool|undefined;
+  function getDurablePreflightPool(){
+    if(!admitted()||process.env.VERCEL_ENV!=='preview'||process.env.BROS_DEMAND_DURABLE_JOURNAL_PREFLIGHT!=='enabled')throw Error('DURABLE_PREFLIGHT_DISABLED');
+    if(!durablePool){
+      const config=parseNeonDevConnection(process.env.BROS_DEMAND_PAUSED_PLAN_WRITER_DATABASE_URL,'bros_demand_paused_plan_writer');
+      durablePool=new Pool({...config,max:1,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,
+        allowExitOnIdle:true,query_timeout:7000,application_name:'bros-demand-durable-preflight'});
+      durablePool.on("error",()=>{});
+    }
+    return durablePool;
+  }
   return {
     enabled:admitted,
     providerActionsEnabled:()=>false,
@@ -301,6 +313,8 @@ export function createStandaloneCampaignRuntime(admitted: () => boolean): Pick<t
     },
     // Dedicated Preview credential is for rolled-back verification only.
     campaignTransaction:async ()=>{throw Error("PREVIEW_JOURNAL_PROBE_ONLY");},
+    inspectDurableJournal:(scope,hash)=>inspectHostedDurableJournal(getDurablePreflightPool,
+      process.env.BROS_DEMAND_DURABLE_JOURNAL_REGISTRATION,scope,hash),
     inspectJournal:(scope,hash)=>inspectPreviewJournal(()=>{if(!ledgerEnabled())throw Error();return getJournalPool();},scope,hash),
     async verifyCampaignLedger(scope) {
       if(!ledgerEnabled())throw Error();

@@ -8,6 +8,7 @@ import type { KeyObject } from 'node:crypto';
 import { verifyExactOriginalJpgReview } from '../portfolio/content-jpg-reuse-review-verifier.ts';
 import { exactJpgReuse } from '../portfolio/content-jpg-reuse-review-contract.ts';
 import {registeredJpgReviewDraft,registeredJpgDraftAvailable} from './registered-jpg-review-draft.ts';
+import type {DurableJournalPreflight} from './hosted-durable-journal-preflight.ts';
 import type {PreviewJournalReview} from './preview-journal-policy-review.ts';
 import {preparePausedCampaignPlan,type PausedCampaignPlan} from './meta-paused-campaign-plan.ts';
 import type {verifyPausedJpgCreativeApproval} from './paused-jpg-creative-approval.ts';
@@ -21,6 +22,7 @@ type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jw
   authorizeJpgReview?:(jwt:string)=>Promise<PilotScope>;
   verifyJpgEligibility?:(scope:PilotScope,plan:PausedCampaignPlan,host:string,jwt:string,reauthorize:()=>Promise<void>)=>ReturnType<typeof verifyPausedJpgCreativeApproval>;
   inspectJournal?:(scope:PilotScope,hash:string)=>Promise<PreviewJournalReview|null>;
+  inspectDurableJournal?:(scope:PilotScope,hash:string)=>Promise<DurableJournalPreflight>;
   creativeReview?:()=>ReturnType<typeof createDemandCreativeReview>|null;
   service:(scope:PilotScope,reauthorize:()=>Promise<void>,jwt:string)=>ReturnType<typeof createPausedCampaignService>};
 const headers={'Cache-Control':'private, no-store, max-age=0',Pragma:'no-cache',Vary:'Authorization','X-Content-Type-Options':'nosniff'};
@@ -101,6 +103,16 @@ export function createPausedCampaignHttpHandler(deps:Deps){
         await reauthorize();
         return json({source:'BROS_REGISTERED_JPG_REVIEW_DRAFT',draft:registeredJpgReviewDraft,
           planSha256:plan.planSha256,reviewOnly:true,campaignExecutionAllowed:false,spendAuthorized:false},200);
+      }
+      if(p.action==='verify_durable_journal_preflight'&&deps.inspectDurableJournal){
+        if(Object.keys(p).length!==2||!Object.hasOwn(p,'draft')||url.host!==exactJpgReuse.previewHost)
+          return json({error:'Invalid durable journal preflight request.'},400);
+        let plan;try{plan=preparePausedCampaignPlan(scope,p.draft,14000,(deps.now??Date.now)());}
+        catch{return json({error:'Review a fresh valid plan first.'},409);}
+        const result=await deps.inspectDurableJournal(scope,plan.planSha256);
+        await reauthorize();
+        return json({status:result.status,planSha256:plan.planSha256,writeEnabled:false,durableAppendVerified:false,
+          providerExecutionVerified:false,creationAuthorized:false,activationAuthorized:false,spendAuthorized:false},200);
       }
       if(p.action==='verify_paused_jpg_eligibility'&&deps.verifyJpgEligibility){
         if(Object.keys(p).length!==2||!Object.hasOwn(p,'draft')||url.host!==exactJpgReuse.previewHost)

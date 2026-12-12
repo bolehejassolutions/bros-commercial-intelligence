@@ -51,3 +51,60 @@ test('signed owner review cannot unlock a campaign even with a verified policy',
   assert.equal(writes,0);
 });
 
+
+import {inspectHostedDurableJournal} from '../lib/demand/hosted-durable-journal-preflight.ts';
+import {parseNeonDevConnection} from '../lib/bci/neon-readonly-transaction.ts';
+import {registeredJpgReviewDraft} from '../lib/demand/registered-jpg-review-draft.ts';
+import {exactJpgReuse} from '../lib/portfolio/content-jpg-reuse-review-contract.ts';
+import {preparePausedCampaignPlan} from '../lib/demand/meta-paused-campaign-plan.ts';
+const freshScope={tenantId:'11111111-1111-4111-8111-111111111111',principalId:'22222222-2222-4222-8222-222222222222'};
+const stamp=Date.parse('2026-12-13T00:00:00Z'),draft={...registeredJpgReviewDraft,startTime:'2026-12-14T02:00:00.000Z'};
+const hash=preparePausedCampaignPlan(freshScope,draft,14000,stamp).planSha256;
+const policies=['demand_reviewed_plan_append','demand_reviewed_plan_membership','demand_reviewed_plan_read'].map(policyname=>({policyname,digest:'a'.repeat(64)}));
+const reg={...freshScope,planSha256:hash,registeredAt:new Date(stamp-1000).toISOString(),appendUntil:new Date(stamp+60000).toISOString(),policies};
+const goodWriter={connection_ok:true,restricted_role:true,rls_ok:true,grants_ok:true,member_ok:true,current_window:true,policies};
+test('fresh writer preflight is read-only and fails closed on exact scope, catalog drift and expiry',async()=>{
+  const queries=[];
+  const pool=(row=goodWriter,unexpected=0)=>()=>({connect:async()=>({query:async(sql,params)=>{queries.push([sql,params]);
+    return {rows:sql.includes('AS connection_ok')?[row]:sql.includes('AS unexpected')?[{unexpected}]:[]};},release:()=>{}})});
+  const run=(p=reg,makePool=pool(),time=stamp)=>inspectHostedDurableJournal(makePool,JSON.stringify(p),freshScope,hash,()=>time);
+  const denied=()=>{throw Error('must not connect');};
+  for(const invalid of [{...reg,planSha256:'b'.repeat(64)},{...reg,principalId:freshScope.tenantId},
+    {...reg,appendUntil:new Date(stamp).toISOString()},{...reg,appendUntil:new Date(stamp+86400000).toISOString()}])
+    assert.equal((await run(invalid,denied)).status,'UNVERIFIED');
+  assert.equal(queries.length,0);
+  const result=await run();
+  assert.deepEqual(result,{status:'READ_ONLY_WRITER_PREFLIGHT_PASS',writeEnabled:false,durableAppendVerified:false,providerExecutionVerified:false});
+  assert.equal(queries[0][0],'BEGIN READ ONLY');
+  assert.ok(!queries.some(([sql])=>/^\s*(INSERT|UPDATE|DELETE|ALTER|GRANT|SET ROLE)\b/i.test(sql)));
+  for(const row of [{...goodWriter,restricted_role:false},{...goodWriter,grants_ok:false},
+    {...goodWriter,member_ok:false},{...goodWriter,current_window:false},{...goodWriter,rls_ok:false},
+    {...goodWriter,policies:[...policies,{policyname:'extra',digest:'b'.repeat(64)}]},
+    {...goodWriter,policies:policies.map((p,i)=>i?p:{...p,digest:'b'.repeat(64)})}])
+    assert.equal((await run(reg,pool(row))).status,'UNVERIFIED');
+  assert.equal((await run(reg,pool(goodWriter,1))).status,'UNVERIFIED');
+  assert.equal((await run(reg,denied,stamp+60000)).status,'UNVERIFIED');
+});
+test('writer login parser never accepts the historical probe or BCI writer as the dedicated role',()=>{
+  const prefix='postgresql://',suffix=':fixture@ep-fancy-queen-b30g0cjn.c-4.ap-southeast-1.aws.neon.tech/bros_intelligence_dev';
+  const role='bros_demand_paused_plan_writer';
+  assert.equal(parseNeonDevConnection(prefix+role+suffix,role).user,role);
+  for(const other of ['bros_demand_preview_journal','bci_dev_evidence_writer_restricted'])assert.throws(()=>parseNeonDevConnection(prefix+other+suffix,role));
+});
+test('hosted durable preflight endpoint cannot accept a caller grant or enable execution',async()=>{
+  let checked=0;
+  const handler=createPausedCampaignHttpHandler({enabled:()=>true,providerActionsEnabled:()=>false,now:()=>stamp,
+    authorize:async()=>freshScope,service:()=>({stage:async()=>{throw Error('must never write');}}),
+    inspectDurableJournal:async(s,h)=>{checked++;assert.equal(h,hash);return {status:'READ_ONLY_WRITER_PREFLIGHT_PASS',writeEnabled:false,durableAppendVerified:false,providerExecutionVerified:false};}});
+  const origin='https://'+exactJpgReuse.previewHost;
+  const send=(data,where=origin)=>handler(new Request(where+'/api/internal/demand-meta-campaigns',{method:'POST',
+    headers:{Origin:where,'Content-Type':'application/json',Authorization:'Bearer a.b.c'},body:JSON.stringify(data)}));
+  const request={action:'verify_durable_journal_preflight',draft};
+  assert.equal((await send({...request,grant:reg})).status,400);
+  assert.equal((await send(request,'https://other.test')).status,400);
+  assert.equal(checked,0);
+  const res=await send(request);assert.equal(res.status,200);const body=await res.json();
+  assert.equal(body.writeEnabled,false);assert.equal(body.durableAppendVerified,false);assert.equal(body.creationAuthorized,false);
+  assert.equal(checked,1);
+  assert.equal((await send({action:'create_paused',draft,planSha256:hash,authorization:'CREATE_PAUSED_ONLY'})).status,403);
+});
