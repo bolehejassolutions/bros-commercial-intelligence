@@ -125,3 +125,43 @@ test('hosted eligibility admission rejects missing registration, review key reus
   assert.equal(reads,0);
   assert.equal(await run(),null);assert.equal(reads,1);
 });
+
+import {issuePausedJpgEligibilityReceipt,eligibilityConfirmationPurpose} from '../lib/demand/paused-jpg-eligibility-issuer.ts';
+import {registeredJpgReviewDraft} from '../lib/demand/registered-jpg-review-draft.ts';
+import {preparePausedCampaignPlan} from '../lib/demand/meta-paused-campaign-plan.ts';
+function issuerInputs(){
+  const at=Date.parse('2026-12-13T00:00:00Z'),approval=generateKeyPairSync('ed25519'),review=generateKeyPairSync('ed25519');
+  const draft={...registeredJpgReviewDraft,startTime:'2026-12-14T02:00:00.000Z'};
+  const plan=preparePausedCampaignPlan({tenantId:scope.tenantId,principalId:scope.reviewerId},draft,14000,at);
+  const registration={...scope,planSha256:plan.planSha256,registeredAt:new Date(at-1000).toISOString(),expiresAt:new Date(at+600000).toISOString()};
+  return {scope,registration,draft,confirmation:{purpose:eligibilityConfirmationPurpose,planSha256:plan.planSha256,
+    checks:[...jpgReuseChecks],confirmedAt:new Date(at).toISOString()},privateKey:approval.privateKey,
+    approvalPublicKey:approval.publicKey.export({type:'spki',format:'pem'}),reviewPublicKey:review.publicKey.export({type:'spki',format:'pem'}),
+    source:Buffer.from('not the original'),rendition:Buffer.from('not the rendition'),now:()=>at};
+}
+test('offline issuer denies unconfirmed or mismatched inputs, keys, and bytes',async()=>{
+  const good=issuerInputs();
+  for(const change of [{},{confirmation:undefined},{confirmation:{...good.confirmation,checks:[]}},
+    {confirmation:{...good.confirmation,purpose:'DEMAND_JPG_PREVIEW_REVIEW_ONLY'}},
+    {confirmation:{...good.confirmation,planSha256:'b'.repeat(64)}},
+    {draft:{...good.draft,headline:'Changed headline'}},
+    {registration:{...good.registration,expiresAt:good.confirmation.confirmedAt}},
+    {registration:{...good.registration,planSha256:exactJpgReuse.planSha256}},
+    {reviewPublicKey:good.approvalPublicKey},{privateKey:generateKeyPairSync('ed25519').privateKey}])
+    assert.equal(await issuePausedJpgEligibilityReceipt({...good,...change}),null);
+});
+test('independent original and rendition files produce an eligibility-only receipt, then the verifier accepts it',{skip:!dir},async()=>{
+  const good={...issuerInputs(),source:await readFile(join(dir,'BROS_SELL_Saya_Fikir_Dulu_Draf_v01.jpg')),
+    rendition:await readFile(join(dir,'meta-readback-52180a6b.jpg'))};
+  const result=await issuePausedJpgEligibilityReceipt(good);
+  assert.equal(result?.planSha256,good.registration.planSha256);
+  assert.equal(result?.creationAuthorized,false);assert.equal(result?.activationAuthorized,false);assert.equal(result?.spendAuthorized,false);
+  const proof=await verifyPausedJpgCreativeApproval(result.receipt,{environment:'preview',host:exactJpgReuse.previewHost,
+    scope,planSha256:good.registration.planSha256,accountId:exactJpgReuse.accountId,imageHash:exactJpgReuse.imageHash,
+    freshPlanRegistration:good.registration,creativeApprovalPublicKey:good.approvalPublicKey,now:good.now,
+    readExactRendition:async()=>({source:good.source,rendition:good.rendition})});
+  assert.equal(proof?.state,'PAUSED_JPG_CREATIVE_ELIGIBILITY_VERIFIED');
+  assert.equal(await issuePausedJpgEligibilityReceipt({...good,confirmation:{...good.confirmation,checks:[]}}),null);
+  assert.equal(await issuePausedJpgEligibilityReceipt({...good,reviewPublicKey:good.approvalPublicKey}),null);
+  assert.equal(await issuePausedJpgEligibilityReceipt({...good,draft:{...good.draft,headline:'Changed headline'}}),null);
+});

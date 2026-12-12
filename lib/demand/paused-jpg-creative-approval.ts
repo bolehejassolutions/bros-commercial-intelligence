@@ -34,7 +34,7 @@ type TrustedContext=Readonly<{
   readExactRendition:(reference:Readonly<{accountId:string;imageHash:string}>)=>Promise<{source:Buffer;rendition:Buffer}>;
 }>;
 
-/** Unwired verifier for one reviewed JPG and one Preview plan. No issuer, provider write, or launch. */
+/** Eligibility verifier for one reviewed JPG and one Preview plan. No provider write or launch. */
 export async function verifyPausedJpgCreativeApproval(raw:string,ctx:TrustedContext){
   try{
     if(ctx.environment!=='preview'||ctx.host!==exactJpgReuse.previewHost||
