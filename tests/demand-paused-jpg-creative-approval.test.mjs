@@ -8,6 +8,7 @@ import {createContentReviewerKey} from '../lib/portfolio/content-review-signing.
 import {signExactOriginalJpgReview} from '../lib/portfolio/content-jpg-reuse-review-signing.ts';
 import {verifyPausedJpgCreativeApproval,pausedJpgCreativeApprovalBytes} from '../lib/demand/paused-jpg-creative-approval.ts';
 
+import {createHostedJpgEligibilityVerifier} from '../lib/demand/hosted-jpg-eligibility.ts';
 const scope={tenantId:'11111111-1111-4111-8111-111111111111',reviewerId:'22222222-2222-4222-8222-222222222222'};
 const now=Date.parse('2026-12-10T23:00:00Z');
 const payload={purpose:'PAUSED_JPG_CREATIVE_ELIGIBILITY_ONLY',...pinnedJpgReuseScope(scope),
@@ -97,4 +98,30 @@ test('fresh exact-plan registration verifies the unchanged real JPG pair only',{
   assert.equal(result?.creationAuthorized,false);
   assert.equal(result?.activationAuthorized,false);
   assert.equal(result?.spendAuthorized,false);
+});
+
+test('hosted eligibility admission rejects missing registration, review key reuse, wrong owner and stale signatures before Meta reads',async()=>{
+  const {ctx,issue}=base(),review=generateKeyPairSync('ed25519');
+  const stamp=Date.parse('2026-12-13T00:00:00Z');
+  const registration={...scope,planSha256:'c'.repeat(64),
+    registeredAt:new Date(stamp-1000).toISOString(),expiresAt:new Date(stamp+600000).toISOString()};
+  const freshPayload={...payload,planSha256:registration.planSha256,
+    issuedAt:new Date(stamp).toISOString(),expiresAt:new Date(stamp+60000).toISOString()};
+  const env={VERCEL_ENV:'preview',BROS_DEMAND_JPG_FRESH_PLAN_REGISTRATION:JSON.stringify(registration),
+    BROS_DEMAND_JPG_ELIGIBILITY_PUBLIC_KEY:ctx.creativeApprovalPublicKey,
+    BROS_DEMAND_JPG_ELIGIBILITY_RECEIPT:issue(freshPayload)};
+  const owner={tenantId:scope.tenantId,principalId:scope.reviewerId};
+  const plan={status:'PAUSED',accountId:ctx.accountId,imageHash:ctx.imageHash,planSha256:registration.planSha256};
+  let reads=0;
+  const deps={environment:env,enabled:()=>true,now:()=>stamp,reviewOwnerKey:()=>review.publicKey,
+    authorizeBoth:async()=>owner,readJpg:async()=>{reads++;return Buffer.from('wrong JPEG');}};
+  const run=(changes={})=>createHostedJpgEligibilityVerifier({...deps,...changes})(owner,plan,ctx.host,'fixture',async()=>{});
+  assert.equal(await run({environment:{...env,BROS_DEMAND_JPG_FRESH_PLAN_REGISTRATION:undefined}}),null);
+  assert.equal(await run({environment:{...env,VERCEL_ENV:'production'}}),null);
+  assert.equal(await run({environment:{...env,BROS_DEMAND_JPG_ELIGIBILITY_PUBLIC_KEY:review.publicKey.export({type:'spki',format:'pem'})}}),null);
+  assert.equal(await run({environment:{...env,BROS_DEMAND_JPG_ELIGIBILITY_RECEIPT:issue()}}),null);
+  assert.equal(await run({authorizeBoth:async()=>({...owner,principalId:scope.tenantId})}),null);
+  assert.equal(await run({now:()=>stamp+60000}),null);
+  assert.equal(reads,0);
+  assert.equal(await run(),null);assert.equal(reads,1);
 });
