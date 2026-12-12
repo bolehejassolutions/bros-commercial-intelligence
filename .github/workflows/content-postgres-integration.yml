@@ -244,3 +244,5 @@ jobs:
           psql_local -c 'REVOKE content_dev_reader_v2 FROM content_dev_draft_writer_v2'
           test "$(runtime)" = 'RUNTIME_ROLE_SHAPE_OK_NOT_AUTHORIZATION|t|t'
           echo 'PASS: exact owner foundation and ACL; separate locked and runtime role shape; negative role checks'
+          psql_local -f tests/postgres/content-owner-credit-rehearsal.sql
+          echo 'PASS: synthetic opening snapshot, replay and rollback; all four runtime roles denied ledger access'
