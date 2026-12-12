@@ -18,11 +18,9 @@ const strict = (o: unknown, fields: readonly string[]): o is Record<string, unkn
 
 /** Offline evidence only: require exactly one injected, single-part ICC marker before the first
  * scan. Every other byte must match; never use this to accept loosely similar provider images. */
-export function inspectIccOnlyRendition(source: Buffer, rendition: Buffer) {
-  if (source.length < 32 || rendition.length <= source.length || rendition.length > MAX_BYTES ||
-      source.readUInt16BE(0) !== 0xffd8 || rendition.readUInt16BE(0) !== 0xffd8 ||
-      source.readUInt16BE(source.length - 2) !== 0xffd9 || rendition.readUInt16BE(rendition.length - 2) !== 0xffd9)
-    return null;
+function stripSingleIcc(rendition: Buffer) {
+  if (rendition.length < 32 || rendition.length > MAX_BYTES || rendition.readUInt16BE(0) !== 0xffd8 ||
+      rendition.readUInt16BE(rendition.length - 2) !== 0xffd9) return null;
   let icc: [number,number] | undefined, scan = false;
   for (let p = 2; p + 4 <= rendition.length;) {
     const marker = rendition.readUInt16BE(p);
@@ -40,8 +38,25 @@ export function inspectIccOnlyRendition(source: Buffer, rendition: Buffer) {
     }
     p = end;
   }
-  if (!scan || !icc || !Buffer.concat([rendition.subarray(0,icc[0]),rendition.subarray(icc[1])]).equals(source)) return null;
-  return Object.freeze({sourceSha256:sha256(source),renditionSha256:sha256(rendition),addedIccBytes:icc[1]-icc[0]});
+  if (!scan || !icc) return null;
+  const source=Buffer.concat([rendition.subarray(0,icc[0]),rendition.subarray(icc[1])]);
+  if(source.length<32)return null;
+  return {source,addedIccBytes:icc[1]-icc[0]};
+}
+
+export function inspectIccOnlyRendition(source:Buffer,rendition:Buffer){
+  const stripped=stripSingleIcc(rendition);
+  if(!stripped||!stripped.source.equals(source))return null;
+  return Object.freeze({sourceSha256:sha256(source),renditionSha256:sha256(rendition),addedIccBytes:stripped.addedIccBytes});
+}
+
+/** Recover source bytes ONLY when both independently pinned SHA-256 digests match.
+ * The canonical original digest, not visual similarity or a caller digest, establishes identity. */
+export function recoverPinnedIccOriginal(rendition:Buffer,sourceSha256:string,renditionSha256:string){
+  if(!SHA.test(sourceSha256)||!SHA.test(renditionSha256)||rendition.length>MAX_BYTES||sha256(rendition)!==renditionSha256)return null;
+  const stripped=stripSingleIcc(rendition);
+  if(!stripped||sha256(stripped.source)!==sourceSha256)return null;
+  return stripped.source;
 }
 
 export function renditionReviewBytes(p: RenditionReview) {

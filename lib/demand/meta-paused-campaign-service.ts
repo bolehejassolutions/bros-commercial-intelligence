@@ -65,6 +65,10 @@ export function createPausedCampaignService(deps:Deps){
     return connectedProvider();
   }
   return {
+    readReviewedJpg:async(imageHash:string)=>{
+      try{await deps.reauthorize();const bytes=await (await provider()).readJpgRendition(imageHash);
+        await deps.reauthorize();return bytes;}catch{return null;}
+    },
     matchReviewedImage:async(imageHash:string,mediaSha256:string)=>{
       try{await deps.reauthorize();const result=await (await provider()).matchImage(imageHash,mediaSha256);
         await deps.reauthorize();return result;}catch{return 'UNVERIFIED' as const;}

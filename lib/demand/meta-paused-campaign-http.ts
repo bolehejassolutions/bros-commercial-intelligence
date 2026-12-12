@@ -9,7 +9,8 @@ import { verifyExactOriginalJpgReview } from '../portfolio/content-jpg-reuse-rev
 import { exactJpgReuse } from '../portfolio/content-jpg-reuse-review-contract.ts';
 import {registeredJpgReviewDraft,registeredJpgDraftAvailable} from './registered-jpg-review-draft.ts';
 import type {PreviewJournalReview} from './preview-journal-policy-review.ts';
-import {preparePausedCampaignPlan} from './meta-paused-campaign-plan.ts';
+import {preparePausedCampaignPlan,type PausedCampaignPlan} from './meta-paused-campaign-plan.ts';
+import type {verifyPausedJpgCreativeApproval} from './paused-jpg-creative-approval.ts';
 import {createRegisteredRenditionReadback, reviewRegisteredOriginalJpgForPlan} from './registered-rendition-readback.ts';
 type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jwt:string)=>Promise<PilotScope>;
   readAcq?: (jwt: string, since: string, until: string) => Promise<AcqReport | null>;
@@ -18,6 +19,7 @@ type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jw
   registeredRenditionReview?:boolean;
   jpgReviewOwnerKey?:()=>KeyObject|null;
   authorizeJpgReview?:(jwt:string)=>Promise<PilotScope>;
+  verifyJpgEligibility?:(scope:PilotScope,plan:PausedCampaignPlan,host:string,jwt:string,reauthorize:()=>Promise<void>)=>ReturnType<typeof verifyPausedJpgCreativeApproval>;
   inspectJournal?:(scope:PilotScope,hash:string)=>Promise<PreviewJournalReview|null>;
   creativeReview?:()=>ReturnType<typeof createDemandCreativeReview>|null;
   service:(scope:PilotScope,reauthorize:()=>Promise<void>,jwt:string)=>ReturnType<typeof createPausedCampaignService>};
@@ -99,6 +101,19 @@ export function createPausedCampaignHttpHandler(deps:Deps){
         await reauthorize();
         return json({source:'BROS_REGISTERED_JPG_REVIEW_DRAFT',draft:registeredJpgReviewDraft,
           planSha256:plan.planSha256,reviewOnly:true,campaignExecutionAllowed:false,spendAuthorized:false},200);
+      }
+      if(p.action==='verify_paused_jpg_eligibility'&&deps.verifyJpgEligibility){
+        if(Object.keys(p).length!==2||!Object.hasOwn(p,'draft')||url.host!==exactJpgReuse.previewHost)
+          return json({error:'Invalid JPG eligibility request.'},400);
+        let plan;try{plan=preparePausedCampaignPlan(scope,p.draft,14000,(deps.now??Date.now)());}
+        catch{return json({error:'Review a fresh valid plan first.'},409);}
+        if(plan.imageHash!==exactJpgReuse.imageHash||plan.accountId!==exactJpgReuse.accountId)
+          return json({error:'The registered JPG does not match.'},409);
+        const result=await deps.verifyJpgEligibility(scope,plan,url.host,auth.slice(7),reauthorize);
+        if(!result||result.planSha256!==plan.planSha256||result.imageHash!==plan.imageHash)
+          return json({error:'Fresh JPG eligibility is not verified.',code:'JPG_ELIGIBILITY_UNVERIFIED'},422);
+        await reauthorize();
+        return json({...result,creationAuthorized:false,activationAuthorized:false,spendAuthorized:false},200);
       }
       if(p.action==='verify_signed_original_jpg'&&deps.registeredRenditionReview){
         if(Object.keys(p).length!==3||!Object.hasOwn(p,'draft')||typeof p.receipt!=='string'||p.receipt.length>4096)

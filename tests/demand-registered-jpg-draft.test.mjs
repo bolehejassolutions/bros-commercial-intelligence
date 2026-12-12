@@ -43,3 +43,22 @@ test('wrong scope, caller overrides, different host, and expiry cannot load the 
   assert.equal((await off.perform()).status,400);
   assert.equal(run.calls()+wrong.calls()+closed.calls()+off.calls(),0);
 });
+test('fresh eligibility route is read-only, exact-host, and cannot accept client authority',async()=>{
+  const stamp=Date.parse('2026-12-13T00:00:00Z');
+  const draft={...registeredJpgReviewDraft,startTime:'2026-12-14T02:00:00.000Z'};
+  let checks=0;
+  const handler=createPausedCampaignHttpHandler({enabled:()=>true,providerActionsEnabled:()=>false,now:()=>stamp,
+    authorize:async()=>scope,service:()=>{throw Error('no provider actions');},
+    verifyJpgEligibility:async(s,p,h)=>{checks++;assert.equal(s.principalId,scope.principalId);assert.equal(h,host);
+      return {state:'PAUSED_JPG_CREATIVE_ELIGIBILITY_VERIFIED',planSha256:p.planSha256,imageHash:p.imageHash,
+        expiresAt:'2026-12-13T00:30:00.000Z',creationAuthorized:false,activationAuthorized:false,spendAuthorized:false};}});
+  const send=(data,destination=host)=>handler(new Request('https://'+destination+'/api/internal/demand-meta-campaigns',{
+    method:'POST',headers:{Origin:'https://'+destination,'Content-Type':'application/json',Authorization:'Bearer a.b.c'},body:JSON.stringify(data)}));
+  const payload={action:'verify_paused_jpg_eligibility',draft};
+  assert.equal((await send({...payload,receipt:'caller supplied'})).status,400);
+  assert.equal((await send(payload,'example.test')).status,400);
+  assert.equal((await send({...payload,draft:{...draft,imageHash:'a'.repeat(32)}})).status,409);
+  assert.equal(checks,0);
+  const accepted=await send(payload);assert.equal(accepted.status,200);
+  assert.equal((await accepted.json()).creationAuthorized,false);assert.equal(checks,1);
+});

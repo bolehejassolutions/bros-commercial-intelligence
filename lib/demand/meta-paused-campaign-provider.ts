@@ -2,7 +2,7 @@ import {createHmac} from 'node:crypto';
 import {metaCreatePaused} from '../marketing-operator/meta-write.ts';
 import {metaProviderRequest,metaProviderJson} from '../marketing-operator/meta-provider.ts';
 import {PILOT} from './meta-pilot-policy.ts';
-import {compareMetaImageBytes,type MetaImageMatch} from './meta-image-match.ts';
+import {compareMetaImageBytes,readMetaJpegBytes,type MetaImageMatch} from './meta-image-match.ts';
 import {pausedCampaignBodies,type PausedCampaignPlan} from './meta-paused-campaign-plan.ts';
 import type {Snapshot} from './meta-pilot-policy.ts';
 const GRAPH='https://graph.facebook.com/v24.0';
@@ -56,6 +56,15 @@ export function createPausedCampaignProvider(token:string,secret:string,rawTrans
       if(image.hash!==imageHash)return 'UNVERIFIED';
       return compareMetaImageBytes(image.url,sourceSha256,rawTransport);
     }catch{return 'UNVERIFIED';}
+  }
+  async function readJpgRendition(imageHash:string){
+    if(!/^[a-f0-9]{32}$/.test(imageHash))return null;
+    try{
+      const reply=await get(PILOT.account+'/adimages','hash,url',{hashes:JSON.stringify([imageHash])});
+      if(!Array.isArray(reply.data)||reply.data.length!==1||reply.paging&&object(reply.paging).next)return null;
+      const image=object(reply.data[0]);if(image.hash!==imageHash)return null;
+      return readMetaJpegBytes(image.url,rawTransport);
+    }catch{return null;}
   }
   async function inputReadback(plan:PausedCampaignPlan){
     const [account,images,identities]=await Promise.all([
@@ -149,5 +158,5 @@ export function createPausedCampaignProvider(token:string,secret:string,rawTrans
     await verify(plan,{...snapshot,[kind]:{id:created}},identities);
     return {id:created};
   }
-  return {images,matchImage,inputReadback,verify,create,discoverPending,validateCreative};
+  return {images,matchImage,readJpgRendition,inputReadback,verify,create,discoverPending,validateCreative};
 }

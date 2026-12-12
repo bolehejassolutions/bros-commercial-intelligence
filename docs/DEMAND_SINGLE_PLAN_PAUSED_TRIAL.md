@@ -27,3 +27,8 @@ The v01 browser review receipt is intentionally rejected by the new verifier, ev
 ## Fresh plan registration (engineering only)
 
 The historical JPG review remains expired. A future server-owned creative eligibility registration must contain the exact new plan digest, tenant, reviewer, registration time and expiry (maximum 24 hours); it must not be sourced from client input or a receipt. The distinct receipt must be issued within that registration window, expire within one hour and before the registration expires, and bind the unchanged original/Meta JPG pair. The previous plan digest is explicitly rejected for renewal. This change does not install a registration, issuer, key, writer or hosted execution connection, and does not authorize any action.
+
+
+## Hosted eligibility readback (not execution)
+
+The standalone Preview action `verify_paused_jpg_eligibility` accepts only a fresh draft; authority comes from the server's `BROS_DEMAND_JPG_FRESH_PLAN_REGISTRATION`, `BROS_DEMAND_JPG_ELIGIBILITY_RECEIPT` and `BROS_DEMAND_JPG_ELIGIBILITY_PUBLIC_KEY`. No values are installed by this change. The eligibility key must differ from the registered review key. After signed same-owner CONTENT/DEMAND admission, the verifier reads one exact Meta JPEG via credential-free bounded CDN GET and reconstructs the original by removing the single ICC marker, requiring both independently pinned SHA-256 digests. This is cryptographic equality to the previously verified original, not a new independent download of the original file. The response is eligibility only; the existing write lock, journal probe-only mode, PNG creative proof, and owner action approval remain unchanged. No issuer or UI button is installed by this change.

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { inspectIccOnlyRendition, renditionReviewBytes, verifyMetaRenditionReview } from "../lib/demand/meta-rendition-review.ts";
+import { inspectIccOnlyRendition, recoverPinnedIccOriginal, renditionReviewBytes, verifyMetaRenditionReview } from "../lib/demand/meta-rendition-review.ts";
 const key = generateKeyPairSync("ed25519"), pem = key.publicKey.export({type:"spki",format:"pem"});
 const stamp = Date.parse("2026-12-10T20:20:00.000Z");
 const binding = {tenantId:"fixture-tenant",accountId:"act_123",planSha256:"1".repeat(64),
@@ -41,6 +41,9 @@ test("exact local BROS SELL pair: only the ICC segment differs; altered picture 
   const proof=inspectIccOnlyRendition(source,rendition);
   assert.deepEqual(proof,{sourceSha256:"c29639cc9f8b0168bf46c5746ae268420c682810cacb6634050830981f63bae6",
     renditionSha256:"dc3eb53c7e177c9cf35727bd0aae81ac142919c9a4e1b3686bc5f691eac730fb",addedIccBytes:474});
+  assert.deepEqual(recoverPinnedIccOriginal(rendition,proof.sourceSha256,proof.renditionSha256),source);
+  assert.equal(recoverPinnedIccOriginal(rendition,"a".repeat(64),proof.renditionSha256),null);
+  assert.equal(recoverPinnedIccOriginal(rendition,proof.sourceSha256,"a".repeat(64)),null);
   const variant=Buffer.from(rendition); variant[variant.length-128]^=1;
   assert.equal(inspectIccOnlyRendition(source,variant),null);
   const bad=Buffer.from(rendition);bad[bad.indexOf("ICC_PROFILE\0")+13]=2;

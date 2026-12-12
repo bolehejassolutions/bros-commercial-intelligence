@@ -9,6 +9,7 @@ import { readContentCreativeOriginal } from "../portfolio/content-review-source.
 import { demandCampaignBudgetCap } from "./meta-paused-campaign-plan.ts";
 import { demandContentReusePublicKey } from "./content-creative-reader.ts";
 import { createPausedCreativeProofVerifier } from "./paused-creative-proof.ts";
+import { createHostedJpgEligibilityVerifier } from "./hosted-jpg-eligibility.ts";
 
 import type {PreviewJournalReview} from "./preview-journal-policy-review.ts";
 import type {PilotScope} from "./meta-pilot-ledger.ts";
@@ -27,23 +28,32 @@ export function createDemandPausedCampaignRuntimeHandler(runtime:CampaignRuntime
   }, standalone ? () => process.env.BROS_DEMAND_CONTENT_CREATIVE_REVIEW==="enabled" &&
     process.env.BCI_CONTENT_DEMAND_REUSE==="enabled" : undefined);
 
+  const reviewOwnerKey=()=>{
+    try {
+      const raw=process.env.BROS_JPG_V01_PREVIEW_REVIEWER_PUBLIC_KEY ?? process.env.BROS_DEMAND_JPG_REVIEW_OWNER_PUBLIC_KEY;
+      if(process.env.VERCEL_ENV!=='preview'||!raw||raw.length>1024)return null;
+      const record=JSON.parse(raw);
+      if(!record||Object.keys(record).sort().join(',')!=='keyId,publicKeyPem'||
+         typeof record.keyId!=='string'||!/^content-owner-[a-f0-9]{24}$/.test(record.keyId)||
+         typeof record.publicKeyPem!=='string')return null;
+      return demandContentReusePublicKey(record.publicKeyPem);
+    } catch {return null;}
+  };
   return createPausedCampaignHttpHandler({
     enabled:runtime.enabled, providerActionsEnabled:runtime.providerActionsEnabled,
     authorize:runtime.authorize, creativeReview:()=>source()?.review??null, readAcq,
     verifyReviewedMetaImage:standalone, registeredRenditionReview:standalone,
     inspectJournal:standalone?runtime.inspectJournal:undefined,
     authorizeJpgReview:standalone?runtime.authorizeContentDemand:undefined,
-    jpgReviewOwnerKey:standalone?()=>{
-      try {
-        const raw=process.env.BROS_JPG_V01_PREVIEW_REVIEWER_PUBLIC_KEY ?? process.env.BROS_DEMAND_JPG_REVIEW_OWNER_PUBLIC_KEY;
-        if(process.env.VERCEL_ENV!=='preview'||!raw||raw.length>1024)return null;
-        const record=JSON.parse(raw);
-        if(!record||Object.keys(record).sort().join(',')!=='keyId,publicKeyPem'||
-           typeof record.keyId!=='string'||!/^content-owner-[a-f0-9]{24}$/.test(record.keyId)||
-           typeof record.publicKeyPem!=='string')return null;
-        return demandContentReusePublicKey(record.publicKeyPem);
-      } catch {return null;}
-    }:undefined,
+    jpgReviewOwnerKey:standalone?reviewOwnerKey:undefined,
+    verifyJpgEligibility:standalone?createHostedJpgEligibilityVerifier({
+      environment:process.env,enabled:runtime.enabled,now:Date.now,reviewOwnerKey,
+      authorizeBoth:runtime.authorizeContentDemand,
+      readJpg:async(imageHash,reauthorize)=>createPausedCampaignService({
+        environment:process.env,application:'demand',reauthorize,now:Date.now,journalProbeOnly:true,
+        ledger:()=>{throw Error('JPG_ELIGIBILITY_READ_ONLY');},
+      }).readReviewedJpg(imageHash),
+    }):undefined,
     service:(_scope,reauthorize,jwt)=>createPausedCampaignService({
       environment:process.env,application:standalone ? 'demand' : 'bci',reauthorize,now:Date.now,
       verifyLedger:runtime.verifyCampaignLedger,journalProbeOnly:standalone,

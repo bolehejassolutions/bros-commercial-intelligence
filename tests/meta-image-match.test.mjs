@@ -52,3 +52,16 @@ test("exact SHA is required and unverifiable downloads do not become approvals",
     assert.equal(called,false);
   }
 });
+
+test("JPEG readback is bounded, exact-reference GET only and rejects other MIME types",async()=>{
+  const calls=[];
+  const build=(mime)=>createPausedCampaignProvider("fixture-token","fixture-secret",async(input,init)=>{
+    const u=new URL(input);calls.push(u.origin);assert.equal(init.method,"GET");
+    if(u.hostname==="graph.facebook.com")return Response.json({data:[{hash:imageHash,url:cdn}]});
+    assert.equal(init.credentials,"omit");assert.equal(new Headers(init.headers).get("authorization"),null);
+    return new Response(original,{headers:{"content-type":mime}});
+  });
+  assert.deepEqual(await build("image/jpeg").readJpgRendition(imageHash),original);
+  assert.equal(await build("image/png").readJpgRendition(imageHash),null);
+  assert.equal(calls.length,4);
+});
