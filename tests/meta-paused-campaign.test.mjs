@@ -456,7 +456,7 @@ for(const kind of ['PNG','JPG']) test('DEMAND '+kind+' single-plan path survives
     const f=fixture(false,plan.planSha256,async()=>{},true,plan.imageHash);
     const proof={state:'PAUSED_JPG_CREATIVE_ELIGIBILITY_VERIFIED',planSha256:plan.planSha256,imageHash:plan.imageHash,
       expiresAt:new Date(now+3600000).toISOString(),creationAuthorized:false,activationAuthorized:false,spendAuthorized:false};
-    const creative=kind==='JPG'?{verifyJpgEligibilityForPlan:async(s,p)=>s.tenantId===scope.tenantId&&s.principalId===scope.principalId&&p.planSha256===plan.planSha256?proof:null}
+    const creativeVerifierOptions=kind==='JPG'?{verifyJpgEligibilityForPlan:async(s,p)=>s.tenantId===scope.tenantId&&s.principalId===scope.principalId&&p.planSha256===plan.planSha256?proof:null}
       :{verifyCreativeForPlan:verifyMockCreativePlan};
     const sql=await readFile(new URL('../docs/DEMAND_DEV_ONE_PLAN_JOURNAL_REVIEW_ONLY.sql',import.meta.url),'utf8');
     db=new PGlite(dir);
@@ -481,7 +481,7 @@ for(const kind of ['PNG','JPG']) test('DEMAND '+kind+' single-plan path survives
     const tx=work=>db.transaction(t=>work((q,p)=>t.query(q,Array.from(p))));
     const make=(overrides={})=>createBoundedPausedTrial({
       environment:f.env,transaction:tx,grant:{...scope,planSha256:plan.planSha256,appendUntil:expiry},
-      transport:f.transport,reauthorize:async()=>{},now:()=>now,...creative,...overrides,
+      transport:f.transport,reauthorize:async()=>{},now:()=>now,...creativeVerifierOptions,...overrides,
     });
     // The fixture's model clock is historical and its DBA clock is real. Set an
     // app expiry near the fixture clock; SQL uses only its separately-configured real expiry.
