@@ -108,3 +108,32 @@ test('hosted durable preflight endpoint cannot accept a caller grant or enable e
   assert.equal(checked,1);
   assert.equal((await send({action:'create_paused',draft,planSha256:hash,authorization:'CREATE_PAUSED_ONLY'})).status,403);
 });
+
+test('combined review binds both checks to one plan, rechecks creative expiry, and never unlocks writes',async()=>{
+  let time=stamp,creativeCalls=0,journalCalls=0,mode='pass';
+  const handler=createPausedCampaignHttpHandler({enabled:()=>true,providerActionsEnabled:()=>false,now:()=>time,
+    authorize:async()=>freshScope,service:()=>({stage:async()=>{throw Error('must never write');}}),
+    verifyJpgEligibility:async(s,p,h)=>{creativeCalls++;assert.deepEqual(s,freshScope);assert.equal(p.planSha256,hash);
+      assert.equal(h,exactJpgReuse.previewHost);return mode==='missing'?null:{state:'PAUSED_JPG_CREATIVE_ELIGIBILITY_VERIFIED',
+        planSha256:mode==='wrong'?'b'.repeat(64):hash,imageHash:p.imageHash,expiresAt:new Date(stamp+60000).toISOString(),
+        creationAuthorized:false,activationAuthorized:false,spendAuthorized:false};},
+    inspectDurableJournal:async(s,h)=>{journalCalls++;assert.deepEqual(s,freshScope);assert.equal(h,hash);
+      if(mode==='expired')time=stamp+60000;
+      return {status:mode==='journal'?'UNVERIFIED':'READ_ONLY_WRITER_PREFLIGHT_PASS',writeEnabled:false,
+        durableAppendVerified:false,providerExecutionVerified:false};}});
+  const origin='https://'+exactJpgReuse.previewHost;
+  const send=(data,where=origin)=>handler(new Request(where+'/api/internal/demand-meta-campaigns',{method:'POST',
+    headers:{Origin:where,'Content-Type':'application/json',Authorization:'Bearer a.b.c'},body:JSON.stringify(data)}));
+  const request={action:'review_single_plan_acceptance',draft};
+  assert.equal((await send({...request,approval:true})).status,400);
+  assert.equal((await send(request,'https://other.test')).status,400);
+  assert.equal(creativeCalls+journalCalls,0);
+  for(mode of ['pass','missing','wrong','journal','expired']){
+    time=stamp;const res=await send(request);assert.equal(res.status,200);
+    const body=await res.json();assert.equal(body.status,mode==='pass'?'READ_ONLY_GATES_VERIFIED':'READ_ONLY_GATES_INCOMPLETE');
+    assert.equal(body.planSha256,hash);assert.equal(body.canCreate,false);assert.equal(body.creationAuthorized,false);
+    assert.equal(body.durableAppendVerified,false);assert.ok(body.blockers.includes('LIVE_ACCEPTANCE_LOCKED'));
+  }
+  assert.equal(creativeCalls,5);assert.equal(journalCalls,5);
+  assert.equal((await send({action:'create_paused',draft,planSha256:hash,authorization:'CREATE_PAUSED_ONLY'})).status,403);
+});

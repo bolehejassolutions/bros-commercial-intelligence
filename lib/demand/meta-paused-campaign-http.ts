@@ -104,6 +104,33 @@ export function createPausedCampaignHttpHandler(deps:Deps){
         return json({source:'BROS_REGISTERED_JPG_REVIEW_DRAFT',draft:registeredJpgReviewDraft,
           planSha256:plan.planSha256,reviewOnly:true,campaignExecutionAllowed:false,spendAuthorized:false},200);
       }
+      if(p.action==='review_single_plan_acceptance'&&deps.inspectDurableJournal&&deps.verifyJpgEligibility){
+        if(Object.keys(p).length!==2||!Object.hasOwn(p,'draft')||url.host!==exactJpgReuse.previewHost)
+          return json({error:'Invalid single-plan acceptance request.'},400);
+        const now=deps.now??Date.now;
+        let plan;try{plan=preparePausedCampaignPlan(scope,p.draft,14000,now());}
+        catch{return json({error:'Review a fresh valid plan first.'},409);}
+        if(plan.imageHash!==exactJpgReuse.imageHash||plan.accountId!==exactJpgReuse.accountId||
+           plan.planSha256===exactJpgReuse.planSha256)return json({error:'Fresh registered JPG plan required.'},409);
+        const creative=await deps.verifyJpgEligibility(scope,plan,url.host,auth.slice(7),reauthorize);
+        const journal=await deps.inspectDurableJournal(scope,plan.planSha256);
+        await reauthorize();
+        const at=now(),expires=Date.parse(creative?.expiresAt??'');
+        const creativeVerified=!!creative&&creative.state==='PAUSED_JPG_CREATIVE_ELIGIBILITY_VERIFIED'&&
+          creative.planSha256===plan.planSha256&&creative.imageHash===plan.imageHash&&
+          creative.creationAuthorized===false&&creative.activationAuthorized===false&&creative.spendAuthorized===false&&
+          Number.isFinite(at)&&Number.isFinite(expires)&&new Date(expires).toISOString()===creative.expiresAt&&expires>at&&expires-at<=3600000;
+        const journalVerified=journal.status==='READ_ONLY_WRITER_PREFLIGHT_PASS'&&journal.writeEnabled===false&&
+          journal.durableAppendVerified===false&&journal.providerExecutionVerified===false;
+        return json({source:'BROS_DEMAND_SINGLE_PLAN_ACCEPTANCE_REVIEW',planSha256:plan.planSha256,
+          status:creativeVerified&&journalVerified?'READ_ONLY_GATES_VERIFIED':'READ_ONLY_GATES_INCOMPLETE',
+          creativeVerified,journalPreflightVerified:journalVerified,
+          blockers:[...(!creativeVerified?['JPG_ELIGIBILITY_UNVERIFIED']:[]),
+            ...(!journalVerified?['DURABLE_WRITER_PREFLIGHT_UNVERIFIED']:[]),
+            'DURABLE_APPEND_ACCEPTANCE_REQUIRED','SEPARATE_OWNER_EXECUTION_APPROVAL_REQUIRED','LIVE_ACCEPTANCE_LOCKED'],
+          canCreate:false,creationAuthorized:false,activationAuthorized:false,spendAuthorized:false,
+          durableAppendVerified:false,providerExecutionVerified:false},200);
+      }
       if(p.action==='verify_durable_journal_preflight'&&deps.inspectDurableJournal){
         if(Object.keys(p).length!==2||!Object.hasOwn(p,'draft')||url.host!==exactJpgReuse.previewHost)
           return json({error:'Invalid durable journal preflight request.'},400);

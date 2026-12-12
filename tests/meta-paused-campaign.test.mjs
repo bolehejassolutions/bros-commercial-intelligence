@@ -46,7 +46,7 @@ async function verifyMockCreativePlan(tenantScope,plan){
     tenantId:scope.tenantId,accountId,campaignPlanDigest:planSha256,
   }).digest};
 }
-function fixture(disabled=false, approval=preparePausedCampaignPlan(scope,draft(),14000,now).planSha256, beforeCreate=async()=>{},standalone=false){
+function fixture(disabled=false, approval=preparePausedCampaignPlan(scope,draft(),14000,now).planSha256, beforeCreate=async()=>{},standalone=false,fixtureImageHash='a'.repeat(32)){
   const env={META_APP_ID:'1315572270590189',META_APP_SECRET:'synthetic-app-secret-value',META_ADS_MANAGEMENT_TOKEN:'synthetic-management-token-value',
     BROS_DEMAND_META_PAUSED_CREATE:disabled?undefined:'operator-approved-v1',BROS_DEMAND_META_CREATOR_LEDGER:'reviewed-v1',
     BROS_DEMAND_META_PAUSED_APPROVED_PLAN_SHA256:approval??undefined,
@@ -79,7 +79,7 @@ function fixture(disabled=false, approval=preparePausedCampaignPlan(scope,draft(
     else if(path[0]===fixtureAppId)data={id:fixtureAppId,name:standalone?'BROS DEMAND':'BROS Commercial Intelligence'};
     else if(path[1]==='owned_apps')data={data:[{id:fixtureAppId}]};
     else if(path[0]===PILOT.account&&path.length===1)data=account;
-    else if(path[0]===PILOT.account&&path[1]==='adimages')data={data:[{hash:'a'.repeat(32),name:'Synthetic existing account image'}]};
+    else if(path[0]===PILOT.account&&path[1]==='adimages')data={data:[{hash:fixtureImageHash,name:'Synthetic existing account image'}]};
     else if(path[0]==='120251321765170697')data={id:path[0],account_id:account.account_id,campaign_id:PILOT.campaign,
       regional_regulated_categories:['MALAYSIA_UNIVERSAL'],regional_regulation_identities:identities};
     else if(path[1]==='adcreatives')data={data:[...objects.values()].filter(x=>x.object_story_spec)};
@@ -529,4 +529,39 @@ test('DEMAND single-plan path survives interruption with a durable restricted jo
     if(dirname(dir)!==base)throw Error('Unexpected disposable database path');
     await rm(dir,{recursive:true,force:true});
   }
+});
+import {exactJpgReuse} from '../lib/portfolio/content-jpg-reuse-review-contract.ts';
+test('single-plan DEMAND accepts only current exact JPG eligibility alongside independent operation approval (mock provider/ledger)',async()=>{
+  const raw={...draft(),imageHash:exactJpgReuse.imageHash},plan=preparePausedCampaignPlan(scope,raw,14000,now);
+  const proof={state:'PAUSED_JPG_CREATIVE_ELIGIBILITY_VERIFIED',planSha256:plan.planSha256,imageHash:plan.imageHash,
+    expiresAt:new Date(now+60000).toISOString(),creationAuthorized:false,activationAuthorized:false,spendAuthorized:false};
+  function setup(verifier,flags={}){
+    const f=fixture(false,plan.planSha256,async()=>{},true,plan.imageHash);
+    const service=createPausedCampaignService({environment:f.env,application:'demand',singlePlanJournalOnly:true,
+      now:()=>now,transport:f.transport,ledger:f.ledger,reauthorize:async()=>{},verifyJpgEligibilityForPlan:verifier,...flags});
+    return {f,service};
+  }
+  for(const candidate of [null,{...proof,planSha256:'f'.repeat(64)},{...proof,expiresAt:new Date(now).toISOString()},
+    {...proof,creationAuthorized:true},{...proof,imageHash:'b'.repeat(32)}]){
+    const {f,service}=setup(async()=>candidate);
+    await assert.rejects(service.stage(scope,raw,plan.planSha256,'CREATE_PAUSED_ONLY'),/CREATIVE_EVIDENCE_REQUIRED/);
+    assert.equal(f.calls.length,0);assert.equal(f.ledgers.size,0);
+  }
+  const locked=setup(async()=>proof,{journalProbeOnly:true});
+  await assert.rejects(locked.service.stage(scope,raw,plan.planSha256,'CREATE_PAUSED_ONLY'),/PAUSED_CREATION_NOT_AUTHORIZED/);
+  assert.equal(locked.f.calls.length,0);
+  const unbounded=setup(async()=>proof,{singlePlanJournalOnly:false});
+  await assert.rejects(unbounded.service.stage(scope,raw,plan.planSha256,'CREATE_PAUSED_ONLY'),/CREATIVE_EVIDENCE_REQUIRED/);
+  assert.equal(unbounded.f.calls.length,0);
+  const {f,service}=setup(async()=>proof);
+  for(let i=0;i<4;i++)await service.stage(scope,raw,plan.planSha256,'CREATE_PAUSED_ONLY');
+  const done=await service.stage(scope,raw,plan.planSha256,'CREATE_PAUSED_ONLY');
+  assert.equal(done.status,'CREATED_PAUSED_VERIFIED');assert.equal(done.spendAuthorized,false);assert.equal(done.activationAvailable,false);
+  assert.equal(creationPosts(f),4);
+  await assert.rejects(service.retryCreative(scope,raw,plan.planSha256,'fixture','RETRY_RECONCILED_PAUSED_CREATIVE'),/PAUSED_RETRY_NOT_AUTHORIZED/);
+  assert.equal(creationPosts(f),4);
+  let calls=0;
+  const expired=setup(async()=>++calls<3?proof:null);
+  await assert.rejects(expired.service.stage(scope,raw,plan.planSha256,'CREATE_PAUSED_ONLY'),PilotReconciliationRequired);
+  assert.equal(creationPosts(expired.f),0);
 });
