@@ -41,7 +41,7 @@ export async function verifyPausedJpgCreativeApproval(raw:string,ctx:TrustedCont
        ctx.accountId!==exactJpgReuse.accountId||
        ctx.imageHash!==exactJpgReuse.imageHash||typeof raw!=='string'||raw.length>4096)return null;
     const stamp=ctx.now();
-    let expected=pinnedJpgReuseScope(ctx.scope);
+    let expected:Omit<Payload,'purpose'|'issuedAt'|'expiresAt'>=pinnedJpgReuseScope(ctx.scope);
     let registrationStart=-Infinity;
     let registrationEnd=Date.parse(exactJpgReuse.expiresAt);
     const registration=ctx.freshPlanRegistration;
