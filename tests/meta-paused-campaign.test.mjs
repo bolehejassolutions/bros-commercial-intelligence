@@ -496,7 +496,7 @@ for(const kind of ['PNG','JPG','HOSTED_JPG']) test('DEMAND '+kind+' single-plan 
       .stage(scope,raw,plan.planSha256),/PAUSED_PLAN_OWNER_APPROVAL_REQUIRED/);
     await assert.rejects(()=>open(kind!=='PNG'?{verifyJpgEligibilityForPlan:async()=>null}:{verifyCreativeForPlan:async()=>null}).stage(scope,raw,plan.planSha256),/PAUSED_CREATIVE_EVIDENCE_REQUIRED/);
     assert.equal(submits().length,0);
-    function hosted(environmentOverrides={},verify=creativeVerifierOptions.verifyJpgEligibilityForPlan,inspectJournal){
+    function hosted(environmentOverrides={},verify=creativeVerifierOptions.verifyJpgEligibilityForPlan,inspectJournal,clock=()=>now){
       const until=new Date(now+10*60000).toISOString();
       const record={...scope,planSha256:plan.planSha256,registeredAt:new Date(now-1000).toISOString(),expiresAt:until,
         purpose:'DEMAND_STANDALONE_PREVIEW_SINGLE_PAUSED_ONLY',appendEvidenceSha256:'3'.repeat(64)};
@@ -505,7 +505,7 @@ for(const kind of ['PNG','JPG','HOSTED_JPG']) test('DEMAND '+kind+' single-plan 
       const environment={...f.env,VERCEL_ENV:'preview',BROS_DEMAND_STANDALONE_EXECUTION:'owner-approved-v1',
         BROS_DEMAND_STANDALONE_EXECUTION_REGISTRATION:JSON.stringify(record),BROS_DEMAND_DURABLE_JOURNAL_REGISTRATION:JSON.stringify(registration),
         ...environmentOverrides};
-      return createHostedSinglePausedExecution({environment,enabled:()=>true,now:()=>now,
+      return createHostedSinglePausedExecution({environment,enabled:()=>true,now:clock,
         transaction:()=>tx,transport:f.transport,verifyJpg:verify,inspectJournal:inspectJournal??(async()=>({
           status:'READ_ONLY_WRITER_PREFLIGHT_PASS',writeEnabled:false,durableAppendVerified:false,providerExecutionVerified:false}))});
     }
@@ -523,6 +523,15 @@ for(const kind of ['PNG','JPG','HOSTED_JPG']) test('DEMAND '+kind+' single-plan 
       await assert.rejects(hosted({},undefined,async()=>({status:'UNVERIFIED',writeEnabled:false,durableAppendVerified:false,providerExecutionVerified:false}))
         ({...req,operation:'stage'}),/DURABLE_WRITER_PREFLIGHT_UNVERIFIED/);
       await assert.rejects(hosted({},async()=>null)({...req,operation:'stage'}),/CREATIVE_EVIDENCE_REQUIRED/);
+      // Model routine expiry while the journal preflight is in flight.
+      let operationTime=now;
+      const expiryDuringPreflight=hosted({},undefined,async()=>{
+        operationTime=now+10*60000;
+        return {status:'READ_ONLY_WRITER_PREFLIGHT_PASS',writeEnabled:false,durableAppendVerified:false,providerExecutionVerified:false};
+      },()=>operationTime);
+      await assert.rejects(expiryDuringPreflight({...req,operation:'stage'}),/SINGLE_PAUSED_WINDOW_CLOSED/);
+      assert.equal(f.calls.length,0);
+      assert.equal((await db.query('SELECT count(*)::integer AS n FROM bci_dev.demand_meta_pilot_events')).rows[0].n,0);
       assert.equal(submits().length,0);
     }
     const trial=kind==='HOSTED_JPG'?tryHosted():open();
