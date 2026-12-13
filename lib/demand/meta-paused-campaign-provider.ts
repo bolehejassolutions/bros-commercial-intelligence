@@ -18,6 +18,11 @@ function creativeChecks(plan:PausedCampaignPlan,c:Record<string,unknown>){
     headline:l?.name===plan.headline,description:(l?.description??'')===plan.description,
     action:cta?.type==='LEARN_MORE',actionDestination:v?.link===plan.landingUrl};
 }
+function campaignChecks(plan:PausedCampaignPlan,c:Record<string,unknown>){
+  return {account:c.account_id===PILOT.account.slice(4),name:c.name===plan.name,
+    paused:c.status==='PAUSED',objective:c.objective==='OUTCOME_SALES',budget:Number(c.lifetime_budget)===plan.budgetMinor,
+    noDailyBudget:c.daily_budget===undefined||Number(c.daily_budget)===0};
+}
 export function createPausedCampaignProvider(token:string,secret:string,rawTransport:typeof fetch=fetch){
   const transport:typeof fetch=(input,init)=>{
     const url=new URL(String(input));if(url.origin!=='https://graph.facebook.com')throw Error('META_DESTINATION_DENIED');
@@ -80,9 +85,7 @@ export function createPausedCampaignProvider(token:string,secret:string,rawTrans
     if(snapshot.campaign?.id){
       if(snapshot.campaign.id===PILOT.campaign)throw Error('EXISTING_V5_CAMPAIGN_IS_READ_ONLY');
       const c=await get(id(snapshot.campaign.id),'id,account_id,name,status,objective,lifetime_budget,daily_budget');
-      if(c.id!==snapshot.campaign.id||c.account_id!==PILOT.account.slice(4)||c.name!==plan.name||c.status!=='PAUSED'||
-         c.objective!=='OUTCOME_SALES'||Number(c.lifetime_budget)!==plan.budgetMinor||
-         c.daily_budget!==undefined&&Number(c.daily_budget)!==0)throw Error('CREATED_CAMPAIGN_READBACK_MISMATCH');
+      if(c.id!==snapshot.campaign.id||!Object.values(campaignChecks(plan,c)).every(Boolean))throw Error('CREATED_CAMPAIGN_READBACK_MISMATCH');
     }
     if(snapshot.adset?.id){
       const s=await get(id(snapshot.adset.id),'id,account_id,campaign_id,status,start_time,end_time,optimization_goal,destination_type,promoted_object,targeting,regional_regulated_categories,regional_regulation_identities');
@@ -106,10 +109,13 @@ export function createPausedCampaignProvider(token:string,secret:string,rawTrans
          a.adset_id!==snapshot.adset?.id||a.status!=='PAUSED'||object(a.creative).id!==snapshot.creative_a?.id)throw Error('CREATED_AD_READBACK_MISMATCH');
     }
   }
-  async function discoverPending(plan:PausedCampaignPlan,snapshot:Snapshot,step:'creative_a'|'ad_a'){
-    const path=step==='creative_a'?PILOT.account+'/adcreatives':id(snapshot.adset?.id)+'/ads';
-    const fields=step==='creative_a'?'id,name,account_id,object_story_spec':'id,name,account_id,campaign_id,adset_id,status,creative';
-    const expectedName=plan.name+(step==='creative_a'?' | Creative':' | Ad');
+  async function discoverPending(plan:PausedCampaignPlan,snapshot:Snapshot,step:'campaign'|'creative_a'|'ad_a',campaignIntentAt?:number){
+    if(step==='campaign'&&!Number.isFinite(campaignIntentAt))throw Error('CAMPAIGN_INTENT_TIME_UNVERIFIED');
+    const path=step==='campaign'?PILOT.account+'/campaigns':
+      step==='creative_a'?PILOT.account+'/adcreatives':id(snapshot.adset?.id)+'/ads';
+    const fields=step==='campaign'?'id,name,account_id,status,objective,lifetime_budget,daily_budget,created_time':
+      step==='creative_a'?'id,name,account_id,object_story_spec':'id,name,account_id,campaign_id,adset_id,status,creative';
+    const expectedName=plan.name+(step==='campaign'?'':step==='creative_a'?' | Creative':' | Ad');
     const candidates:{objectId:string;checks:Record<string,boolean>}[]=[];
     let after:string|undefined;
     for(let page=0;page<3;page++){
@@ -117,7 +123,12 @@ export function createPausedCampaignProvider(token:string,secret:string,rawTrans
       if(!Array.isArray(data.data)||data.data.length>50)throw Error('META_RECOVERY_INVENTORY_INVALID');
       for(const value of data.data){const c=object(value);if(c.name!==expectedName)continue;
         const objectId=id(c.id);if([PILOT.campaign,'120251321765170697','120251321765180697','120251323975550697'].includes(objectId))throw Error('EXISTING_V5_OBJECT_IS_READ_ONLY');
-        const checks=step==='creative_a'?creativeChecks(plan,c):{account:c.account_id===PILOT.account.slice(4),
+        const createdAt=Date.parse(String(c.created_time));
+        // Meta reports whole seconds; allow rounding down, but not unrelated historical campaigns.
+        const intentSecond=Math.floor((campaignIntentAt??NaN)/1000)*1000;
+        const checks=step==='campaign'?{...campaignChecks(plan,c),
+          createdNearIntent:createdAt>=intentSecond&&createdAt<=intentSecond+60000}:
+          step==='creative_a'?creativeChecks(plan,c):{account:c.account_id===PILOT.account.slice(4),
           campaign:c.campaign_id===snapshot.campaign?.id,adset:c.adset_id===snapshot.adset?.id,
           paused:c.status==='PAUSED',creative:object(c.creative).id===snapshot.creative_a?.id};
         candidates.push({objectId,checks});if(candidates.length>8)return {status:'AMBIGUOUS',candidates:candidates.slice(0,8)};

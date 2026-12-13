@@ -7,15 +7,18 @@ import type {verifyPausedJpgCreativeApproval} from './paused-jpg-creative-approv
 
 const purpose='DEMAND_STANDALONE_PREVIEW_SINGLE_PAUSED_ONLY';
 const maxWindow=30*60*1000;
+const operationMs=45000;
+const preWriteReserveMs=20000; // Meta create has a 16s transport timeout.
 const hex=/^[a-f0-9]{64}$/;
 const instant=(v:unknown)=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(Date.parse(v)).toISOString()===v?Date.parse(v):NaN;
 type Operation='stage'|'reconcile';
-type Request=Readonly<{operation:Operation;host:string;scope:PilotScope;draft:unknown;hash:string;reauthorize:()=>Promise<void>}>;
+type Request=Readonly<{operation:Operation;host:string;scope:PilotScope;draft:unknown;hash:string;startedAt?:number;reauthorize:()=>Promise<void>}>;
 type Deps=Readonly<{environment:NodeJS.ProcessEnv;enabled:()=>boolean;now:()=>number;
   transaction: (scope:PilotScope,hash:string)=>PilotTransaction;
   inspectJournal:(scope:PilotScope,hash:string)=>Promise<DurableJournalPreflight>;
   verifyJpg:(scope:PilotScope,plan:PausedCampaignPlan)=>ReturnType<typeof verifyPausedJpgCreativeApproval>;
-  transport?:typeof fetch}>;
+  transport?:typeof fetch;
+  stageTiming?:(stage:string,ms:number)=>void}>;
 
 function approved(env:NodeJS.ProcessEnv,scope:PilotScope,hash:string,now:number){
   const raw=env.BROS_DEMAND_STANDALONE_EXECUTION_REGISTRATION;
@@ -53,21 +56,45 @@ export function createHostedSinglePausedExecution(deps:Deps){
     const plan=(req.operation==='stage'?preparePausedCampaignPlan:restorePausedCampaignPlan)(req.scope,req.draft,cap,deps.now());
     if(plan.planSha256!==req.hash||plan.imageHash!==exactJpgReuse.imageHash||plan.accountId!==exactJpgReuse.accountId)
       throw Error('SINGLE_PAUSED_PLAN_REQUIRED');
+    const now=deps.now();
+    const deadline=Math.min(now,req.startedAt??now)+operationMs;
+    const requireTime=(reserve=0)=>{
+      const at=deps.now();
+      if(!Number.isFinite(deadline)||!Number.isFinite(at)||at+reserve>=deadline)throw Error('PAUSED_OPERATION_TIME_BUDGET_EXHAUSTED');
+    };
+    const timed=async<T>(name:string,fn:()=>Promise<T>)=>{
+      const start=deps.now();
+      try{return await fn();}finally{deps.stageTiming?.(name,Math.max(0,deps.now()-start));}
+    };
+    const transport:typeof fetch=(input,init)=>{
+      requireTime();
+      const limit=AbortSignal.timeout(Math.max(1,deadline-deps.now()));
+      return (deps.transport??fetch)(input,{...init,signal:init?.signal?AbortSignal.any([init.signal,limit]):limit});
+    };
     const reauthorize=async()=>{
       await req.reauthorize();
       const current=approved(deps.environment,req.scope,req.hash,deps.now());
       if(!deps.enabled()||!current||current.appendUntil!==snapshot.appendUntil||current.evidence!==snapshot.evidence)
         throw Error('SINGLE_PAUSED_WINDOW_CLOSED');
+      requireTime();
     };
+    requireTime();
     await reauthorize();
-    const journal=await deps.inspectJournal(req.scope,req.hash);
+    const journal=await timed('journal-preflight',()=>deps.inspectJournal(req.scope,req.hash));
     if(journal.status!=='READ_ONLY_WRITER_PREFLIGHT_PASS'||journal.writeEnabled!==false||
        journal.durableAppendVerified!==false||journal.providerExecutionVerified!==false)throw Error('DURABLE_WRITER_PREFLIGHT_UNVERIFIED');
     await reauthorize();
     const adapter=createBoundedPausedTrial({environment:deps.environment,reauthorize,now:deps.now,
       grant:{...req.scope,planSha256:req.hash,appendUntil:snapshot.appendUntil},
-      transaction:deps.transaction(req.scope,req.hash),transport:deps.transport,verifyJpgEligibilityForPlan:deps.verifyJpg});
-    return req.operation==='stage'?await adapter.stage(req.scope,req.draft,req.hash)
-      :await adapter.reconcile(req.scope,req.draft,req.hash);
+      transaction:deps.transaction(req.scope,req.hash),transport,
+      beforeIntent:()=>requireTime(preWriteReserveMs),beforeProviderWrite:()=>requireTime(preWriteReserveMs),
+      verifyJpgEligibilityForPlan:(scope,plan)=>timed('jpg-proof',async()=>{
+        requireTime();
+        const proof=await deps.verifyJpg(scope,plan);
+        requireTime();
+        return proof;
+      })});
+    return timed(req.operation,()=>req.operation==='stage'?adapter.stage(req.scope,req.draft,req.hash)
+      :adapter.reconcile(req.scope,req.draft,req.hash));
   };
 }

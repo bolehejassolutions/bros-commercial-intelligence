@@ -22,7 +22,7 @@ type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jw
   authorizeJpgReview?:(jwt:string)=>Promise<PilotScope>;
   verifyJpgEligibility?:(scope:PilotScope,plan:PausedCampaignPlan,host:string,jwt:string,reauthorize:()=>Promise<void>)=>ReturnType<typeof verifyPausedJpgCreativeApproval>;
   boundedPreviewConfigured?:(scope:PilotScope,hash:string,host:string)=>boolean;
-  boundedPreviewOperation?:(input:{operation:'stage'|'reconcile';host:string;scope:PilotScope;draft:unknown;hash:string;jwt:string;reauthorize:()=>Promise<void>})=>Promise<unknown|null>;
+  boundedPreviewOperation?:(input:{operation:'stage'|'reconcile';host:string;scope:PilotScope;draft:unknown;hash:string;jwt:string;startedAt:number;reauthorize:()=>Promise<void>})=>Promise<unknown|null>;
   inspectJournal?:(scope:PilotScope,hash:string)=>Promise<PreviewJournalReview|null>;
   inspectDurableJournal?:(scope:PilotScope,hash:string)=>Promise<DurableJournalPreflight>;
   creativeReview?:()=>ReturnType<typeof createDemandCreativeReview>|null;
@@ -50,6 +50,7 @@ export function createPausedCampaignHttpHandler(deps:Deps){
     if(request.method==='POST'&&(request.headers.get('origin')!==url.origin||
        !/^application\/json(?:;\s*charset=utf-8)?$/i.test(request.headers.get('content-type')||'')||
        request.headers.has('sec-fetch-site')&&request.headers.get('sec-fetch-site')!=='same-origin'))return json({error:'Campaign request rejected.'},403);
+    const startedAt=(deps.now??Date.now)();
     const auth=request.headers.get('authorization');
     if(!auth||auth.length>16007||!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(auth))return json({error:'Sign in to prepare a campaign.'},401);
     let scope:PilotScope;try{scope=await deps.authorize(auth.slice(7));}catch{return json({error:'Operator access denied.'},403);}
@@ -231,7 +232,7 @@ export function createPausedCampaignHttpHandler(deps:Deps){
       if(p.action==='reconcile'&&Object.keys(p).length===4&&Object.hasOwn(p,'draft')&&
          typeof p.planSha256==='string'&&/^[a-f0-9]{64}$/.test(p.planSha256)&&p.authorization==='RECONCILE_PAUSED_ONLY') {
         if (deps.boundedPreviewOperation) {
-          const result=await deps.boundedPreviewOperation({operation:'reconcile',host:url.host,scope,draft:p.draft,hash:p.planSha256,jwt:auth.slice(7),reauthorize});
+          const result=await deps.boundedPreviewOperation({operation:'reconcile',host:url.host,scope,draft:p.draft,hash:p.planSha256,jwt:auth.slice(7),startedAt,reauthorize});
           return result===null?json({error:'Exact Preview operation is not authorized.'},403):json(result,200);
         }
         if (!deps.providerActionsEnabled?.()) return json({error:'Provider actions require separate owner approval.'},403);
@@ -245,7 +246,7 @@ export function createPausedCampaignHttpHandler(deps:Deps){
       if(p.action==='create_paused'&&Object.keys(p).length===4&&Object.hasOwn(p,'draft')&&
          typeof p.planSha256==='string'&&/^[a-f0-9]{64}$/.test(p.planSha256)&&p.authorization==='CREATE_PAUSED_ONLY') {
         if (deps.boundedPreviewOperation) {
-          const result=await deps.boundedPreviewOperation({operation:'stage',host:url.host,scope,draft:p.draft,hash:p.planSha256,jwt:auth.slice(7),reauthorize});
+          const result=await deps.boundedPreviewOperation({operation:'stage',host:url.host,scope,draft:p.draft,hash:p.planSha256,jwt:auth.slice(7),startedAt,reauthorize});
           return result===null?json({error:'Exact Preview operation is not authorized.'},403):json(result,200);
         }
         if (!deps.providerActionsEnabled?.()) return json({error:'Provider actions require separate owner approval.'},403);

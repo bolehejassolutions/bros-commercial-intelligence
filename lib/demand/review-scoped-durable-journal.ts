@@ -20,7 +20,7 @@ export function createReviewScopedDurableJournal(transaction:PilotTransaction, s
       throw Error("DURABLE_JOURNAL_APPEND_NOT_AUTHORIZED");
   };
   const ledger = createPilotLedger(transaction,scope,{pausedCampaignPlanSha256:planSha256,
-    journalRole:reviewedPlanWriterRole});
+    journalRole:reviewedPlanWriterRole,recoverCampaign:true});
   return {
     snapshot:ledger.snapshot,
     recoveryState:ledger.recoveryState,
@@ -37,7 +37,7 @@ export function createReviewScopedDurableJournal(transaction:PilotTransaction, s
     },
     async confirmRecovered(step:Step,id:string,readBack:()=>Promise<void>){
       allowAppend();
-      return ledger.confirmRecovered(step,id,async()=>{allowAppend();await readBack();});
+      return ledger.confirmRecovered(step,id,async()=>{allowAppend();await readBack();allowAppend();});
     },
   };
 }

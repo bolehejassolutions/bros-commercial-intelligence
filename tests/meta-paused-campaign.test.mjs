@@ -54,7 +54,7 @@ function fixture(disabled=false, approval=preparePausedCampaignPlan(scope,draft(
     ...(standalone?{BROS_DEMAND_META_APP_ID:DEMAND_META_APP,BROS_DEMAND_META_APP_SECRET:'synthetic-demand-app-secret',
       BROS_DEMAND_META_ADS_MANAGEMENT_TOKEN:'synthetic-demand-management-token'}:{})};
   const fixtureAppId=standalone?DEMAND_META_APP:env.META_APP_ID;
-  const calls=[],objects=new Map(),ledgers=new Map();let counter=0,corrupt=false,failCreativeReadback=false,validationAllowed=false,denyCreativePost=false,clock=now;
+  const calls=[],objects=new Map(),ledgers=new Map();let counter=0,corrupt=false,failCampaignReadback=false,failCreativeReadback=false,validationAllowed=false,denyCreativePost=false,clock=now;
   const account={id:PILOT.account,account_id:PILOT.account.slice(4),account_status:1,currency:'MYR',timezone_name:'Asia/Kuala_Lumpur',
     business:{id:'2091328444802994'},user_tasks:['ADVERTISE']};
   const transport=async(input,init={})=>{
@@ -75,7 +75,7 @@ function fixture(disabled=false, approval=preparePausedCampaignPlan(scope,draft(
       if(path[1]!=='adcreatives')assert.equal(r.status,'PAUSED');
       if(path[1]==='ads'){r.campaign_id=objects.get(r.adset_id).campaign_id;r.creative={id:r.creative.creative_id};}
       if(corrupt&&path[1]==='campaigns')r.status='ACTIVE';
-      objects.set(id,{...r,id,account_id:PILOT.account.slice(4)});data={id};
+      objects.set(id,{...r,id,account_id:PILOT.account.slice(4),created_time:new Date().toISOString()});data={id};
     }else if(path[0]==='debug_token')data={data:{app_id:fixtureAppId,is_valid:true,expires_at:Math.floor(now/1000)+86400,data_access_expires_at:0,scopes:['ads_management']}};
     else if(path[0]===fixtureAppId)data={id:fixtureAppId,name:standalone?'BROS DEMAND':'BROS Commercial Intelligence'};
     else if(path[1]==='owned_apps')data={data:[{id:fixtureAppId}]};
@@ -83,9 +83,10 @@ function fixture(disabled=false, approval=preparePausedCampaignPlan(scope,draft(
     else if(path[0]===PILOT.account&&path[1]==='adimages')data={data:[{hash:fixtureImageHash,name:'Synthetic existing account image'}]};
     else if(path[0]==='120251321765170697')data={id:path[0],account_id:account.account_id,campaign_id:PILOT.campaign,
       regional_regulated_categories:['MALAYSIA_UNIVERSAL'],regional_regulation_identities:identities};
+    else if(path[1]==='campaigns')data={data:[...objects.values()].filter(x=>x.objective==='OUTCOME_SALES')};
     else if(path[1]==='adcreatives')data={data:[...objects.values()].filter(x=>x.object_story_spec)};
     else if(path[1]==='ads')data={data:[...objects.values()].filter(x=>x.adset_id===path[0])};
-    else if(objects.has(path[0])){data=objects.get(path[0]);if(failCreativeReadback&&data.object_story_spec){failCreativeReadback=false;throw Error('Synthetic readback interruption after accepted POST');}}
+    else if(objects.has(path[0])){data=objects.get(path[0]);if(failCampaignReadback&&data.objective){failCampaignReadback=false;throw Error("Synthetic campaign readback interrupted");}if(failCreativeReadback&&data.object_story_spec){failCreativeReadback=false;throw Error('Synthetic readback interruption after accepted POST');}}
     else throw Error('Unexpected fixture request');
     return Response.json(data);
   };
@@ -101,7 +102,7 @@ function fixture(disabled=false, approval=preparePausedCampaignPlan(scope,draft(
   const makeService=(environment=env,verifyCreativeForPlan=verifyMockCreativePlan)=>createPausedCampaignService({
     environment,ledger,reauthorize:async()=>{},now:()=>clock,transport,verifyCreativeForPlan:verifyCreativeForPlan??undefined,
   });
-  return {service:makeService(),makeService,env,calls,objects,ledger,ledgers,transport,corrupt:()=>{corrupt=true;},interruptCreative:()=>{failCreativeReadback=true;},
+  return {service:makeService(),makeService,env,calls,objects,ledger,ledgers,transport,corrupt:()=>{corrupt=true;},interruptCreative:()=>{failCreativeReadback=true;},interruptCampaign:()=>{failCampaignReadback=true;},
     rejectCreative:()=>{denyCreativePost=true;},allowValidation:()=>{validationAllowed=true;denyCreativePost=false;},advance:ms=>{clock+=ms;}};
 }
 test('plan binds exact input and scope; budget, host and caller authority injection deny',()=>{
@@ -532,10 +533,36 @@ for(const kind of ['PNG','JPG','HOSTED_JPG']) test('DEMAND '+kind+' single-plan 
       await assert.rejects(expiryDuringPreflight({...req,operation:'stage'}),/SINGLE_PAUSED_WINDOW_CLOSED/);
       assert.equal(f.calls.length,0);
       assert.equal((await db.query('SELECT count(*)::integer AS n FROM bci_dev.demand_meta_pilot_events')).rows[0].n,0);
+      let slowTime=now;
+      await assert.rejects(hosted({},async()=>{
+        slowTime=now+26000;
+        return proof;
+      },undefined,()=>slowTime)({...req,operation:'stage'}),/PAUSED_OPERATION_TIME_BUDGET_EXHAUSTED/);
+      assert.equal((await db.query('SELECT count(*)::integer AS n FROM bci_dev.demand_meta_pilot_events')).rows[0].n,0);
       assert.equal(submits().length,0);
     }
     const trial=kind==='HOSTED_JPG'?tryHosted():open();
-    assert.equal((await trial.stage(scope,raw,plan.planSha256)).completedSteps,1);
+    if(kind==='HOSTED_JPG'){
+      f.interruptCampaign();
+      await assert.rejects(()=>trial.stage(scope,raw,plan.planSha256),/RECONCILE_REQUIRED/);
+      assert.equal(submits().length,1);
+      const [[id,created]]=[...f.objects.entries()];
+      f.objects.delete(id);
+      const noMatch=await trial.reconcile(scope,raw,plan.planSha256);
+      assert.equal(noMatch.status,'RECOVERY_HELD');
+      assert.equal(noMatch.discovery.status,'NO_MATCH');
+      f.objects.set(id,{...created,created_time:new Date(Date.now()-3600000).toISOString()});
+      assert.equal((await trial.reconcile(scope,raw,plan.planSha256)).discovery.status,'READBACK_MISMATCH');
+      f.objects.set(id,created);
+      f.objects.set('90000000009999',{...created,id:'90000000009999'});
+      assert.equal((await trial.reconcile(scope,raw,plan.planSha256)).discovery.status,'AMBIGUOUS');
+      f.objects.delete('90000000009999');
+      await assert.rejects(()=>trial.stage(scope,raw,plan.planSha256),/RECONCILE_REQUIRED/);
+      const readBack=await trial.reconcile(scope,raw,plan.planSha256);
+      assert.equal(readBack.status,'RECOVERED_PAUSED');
+      assert.equal(readBack.objects.campaign,id);
+      assert.equal(submits().length,1);
+    }else assert.equal((await trial.stage(scope,raw,plan.planSha256)).completedSteps,1);
     assert.equal((await trial.stage(scope,raw,plan.planSha256)).completedSteps,2);
     f.interruptCreative();
     await assert.rejects(()=>trial.stage(scope,raw,plan.planSha256),/RECONCILE_REQUIRED/);

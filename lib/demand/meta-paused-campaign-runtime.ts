@@ -55,6 +55,7 @@ export function createDemandPausedCampaignRuntimeHandler(runtime:CampaignRuntime
       createHostedSinglePausedExecution({
         environment:process.env,enabled:runtime.enabled,now:Date.now,
         inspectJournal:runtime.inspectDurableJournal!,
+        stageTiming:(stage,ms)=>console.info('demand_preview_paused_timing',{stage,ms}),
         transaction:()=>runtime.boundedPreviewTransaction!,
         verifyJpg:(scope,plan)=>verifyJpgEligibility(scope,plan,req.host,req.jwt,req.reauthorize),
       })(req)

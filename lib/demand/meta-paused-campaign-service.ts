@@ -14,7 +14,7 @@ type CreativeIntake=Awaited<ReturnType<ReturnType<typeof createDemandCreativeAdm
 type VerifiedCreativePlan=Readonly<{intake:CreativeIntake;reviewDigest:string;
   planSha256:string;accountId:string;imageHash:string}>;
 type Deps={environment:NodeJS.ProcessEnv;application?:MetaApplication;ledger:(scope:PilotScope,sha:string)=>Pick<ReturnType<typeof createPilotLedger>,'perform'|'snapshot'|'recoveryState'|'confirmRecovered'>;
-  reauthorize:()=>Promise<void>;now:()=>number;transport?:typeof fetch;verifyLedger?:(scope:PilotScope)=>Promise<unknown>;
+  reauthorize:()=>Promise<void>;now:()=>number;beforeIntent?:()=>void;beforeProviderWrite?:()=>void;transport?:typeof fetch;verifyLedger?:(scope:PilotScope)=>Promise<unknown>;
   /** Trusted server adapter: perform fresh immutable CONTENT admission and verify authoritative
    * evidence binding the approved copy and original media to this exact plan and Meta account image.
    * An image-library hash, caller assertion, or unsigned review digest alone is insufficient.
@@ -93,7 +93,7 @@ export function createPausedCampaignService(deps:Deps){
     },
     reconcile:async(scope:PilotScope,draft:unknown,expectedHash:string,authorization:string)=>{
       const f=flags();if(!f.enabled||!f.ledger||authorization!=='RECONCILE_PAUSED_ONLY')throw Error('PAUSED_RECOVERY_NOT_AUTHORIZED');
-      const plan=await planFor(scope,draft);
+      const plan=deps.singlePlanJournalOnly?restorePausedCampaignPlan(scope,draft,cap(),deps.now()):await planFor(scope,draft);
       if(plan.planSha256!==expectedHash)throw Error('PLAN_CHANGED_REVIEW_AGAIN');
       await deps.reauthorize();const p=await provider(),identities=await p.inputReadback(plan);
       const ledger=deps.ledger(scope,plan.planSha256),state=await ledger.recoveryState();
@@ -101,9 +101,9 @@ export function createPausedCampaignService(deps:Deps){
       let discovery:Awaited<ReturnType<typeof p.discoverPending>>|undefined;
       if(state.pending.length){
         const step=state.pending[0];
-        if(state.pending.length!==1||!['creative_a','ad_a'].includes(step)||
+        if(state.pending.length!==1||!['creative_a','ad_a',...(deps.singlePlanJournalOnly?['campaign']:[])].includes(step)||
           steps.find(k=>!state.confirmed[k]?.id)!==step)throw Error('PAUSED_RECOVERY_ORDER_INVALID');
-        discovery=await p.discoverPending(plan,state.confirmed,step as 'creative_a'|'ad_a');
+        discovery=await p.discoverPending(plan,state.confirmed,step as 'campaign'|'creative_a'|'ad_a',state.campaignIntentAt);
         if(discovery.status!=='EXACT_MATCH'){
           let validation;
           if(!deps.singlePlanJournalOnly&&step==='creative_a'&&discovery.status==='NO_MATCH'&&ownerApproved(plan.planSha256)&&
@@ -135,6 +135,7 @@ export function createPausedCampaignService(deps:Deps){
       return {source:'BROS_DEMAND_PAUSED_CREATOR',status:complete?'CREATED_PAUSED_VERIFIED':'RECOVERED_PAUSED',
         planSha256:plan.planSha256,objects:Object.fromEntries(steps.filter(k=>confirmed[k]?.id).map(k=>[k,confirmed[k]!.id])),
         providerReadbackVerified:true,committedReadback:true,canContinue:!complete&&ownerApproved(plan.planSha256)&&
+          (!deps.singlePlanJournalOnly||Date.parse(plan.startTime)>deps.now()||!!confirmed.adset?.id)&&
           await creativeApproved(scope,plan),
         activationAvailable:false,spendAuthorized:false};
     },
@@ -216,10 +217,12 @@ export function createPausedCampaignService(deps:Deps){
       const next=steps.find(k=>!snapshot[k]?.id);
       if(next){
         await requireCreativeApproval(scope,plan);
+        deps.beforeIntent?.();
         await ledger.perform(next,async()=>{
           await deps.reauthorize();
           // Do not carry eligibility through an expired wait for the durable intent.
           if(jpgTrial)await requireCreativeApproval(scope,plan);
+          deps.beforeProviderWrite?.();
           return p.create(next,plan,snapshot,identities);
         });
         await deps.reauthorize();
