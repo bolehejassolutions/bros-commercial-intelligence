@@ -121,7 +121,7 @@ export default function Workspace({ enabled, ga4Enabled, authEndpoint, release, 
           renderSiteTraffic={report => <>
             <AcqMeasurementPlan report={report} />
             <AcqPilotCase report={report} />
-            <SiteTraffic enabled={ga4Enabled} view={report.view}
+            <SiteTraffic key={report.collectedAt} enabled={ga4Enabled} view={report.view}
               since={report.since} until={report.until} getToken={token} />
           </>} />
         {pausedCreatorEnabled && !release && <section className="luminous-section" aria-labelledby="paused-operations">

@@ -28,13 +28,15 @@ async function prepareFixture(root) {
   const api = join(app, 'api/internal/demand-meta');
   const campaigns = join(app, 'api/internal/demand-meta-campaigns');
   const dashboard = join(app, 'internal/demand');
-  await Promise.all([mkdir(api,{recursive:true}), mkdir(campaigns,{recursive:true}), mkdir(dashboard,{recursive:true})]);
+  const standalone = join(dashboard, 'standalone');
+  await Promise.all([mkdir(api,{recursive:true}), mkdir(campaigns,{recursive:true}), mkdir(standalone,{recursive:true})]);
   await Promise.all([
     writeFile(join(root, 'tsconfig.json'), JSON.stringify({
       extends: join(repo, 'tsconfig.json'),
       compilerOptions: { baseUrl: '.', paths: {
         '@/lib/demand/meta-paused-campaign-runtime': [source + '/tests/browser/demand-monitor-fixture.ts'],
         '@/lib/demand/meta-direct-runtime': [source + '/tests/browser/demand-monitor-fixture.ts'],
+        '@/lib/bci/neon-preview-client-token': ['./fixture-preview-auth.ts'],
         '@/*': [source + '/*'],
       } },
       include: ['app/**/*.tsx', 'app/**/*.ts'],
@@ -52,6 +54,14 @@ async function prepareFixture(root) {
       '"use client";',
       'import AcqMonitor from "@/app/internal/demand-meta-test/acq-monitor";',
       'export default function Page() { return <AcqMonitor dashboard getToken={async () => "demand.browser.fixture"} />; }',
+    ].join('\n')),
+    writeFile(join(root, 'fixture-preview-auth.ts'), [
+      'export async function requestNeonPreviewSession() { return true; }',
+      'export async function requestNeonPreviewToken() { return "demand.browser.fixture"; }',
+    ].join('\n')),
+    writeFile(join(standalone, 'page.tsx'), [
+      'import Workspace from "@/apps/demand/app/workspace";',
+      'export default function Page() { return <Workspace enabled ga4Enabled authEndpoint="http://localhost/api/auth" release={false} pausedCreatorEnabled={false} />; }',
     ].join('\n')),
     cp(join(repo, 'app/api/internal/demand-meta/route.ts'), join(api, 'route.ts')),
     cp(join(repo, 'app/api/internal/demand-meta-campaigns/route.ts'), join(campaigns, 'route.ts')),
@@ -282,6 +292,30 @@ test('DEMAND browser displays and copies validated reports and withholds invalid
     await dashboard.getByText(/Meta returned no data for these dates/).waitFor();
     assert.equal(await dashboard.locator('.acq-metrics').first().getByText('Unknown', {exact:true}).count(), 6);
     assert.equal(await dashboard.locator('.acq-metrics').first().getByText(/^RM\s*0\.00$/).count(), 0);
+
+    // Use the real standalone workspace. Meta remains on its isolated fixture and no GA4 provider is called.
+    await page.route(url => url.pathname === routePath && url.searchParams.get('view') === 'acq-v4',
+      route => route.fulfill({ status: 503, headers: { 'cache-control': 'private, no-store', vary: 'Authorization' },
+        json: { error: 'PROVIDER_UNAVAILABLE' } }));
+    let ga4Reads = 0;
+    await page.route(url => url.pathname === '/api/internal/demand-ga4', async route => {
+      const params = new URL(route.request().url()).searchParams;
+      assert.equal(params.get('view'), 'acq-v3');
+      ga4Reads += 1;
+      if (ga4Reads === 1) return route.fulfill({ status: 503, json: {} });
+      return route.fulfill({ status: 200, headers: { 'cache-control': 'private, no-store', vary: 'Authorization' },
+        json: { source:'GA4_DATA_API', view:'acq-v3', since:params.get('since'), until:params.get('until'),
+          state:'reported', sessions:18, engagedSessions:11 } });
+    });
+    await page.goto(origin + '/internal/demand/standalone');
+    await page.getByLabel('Campaign', {exact:true}).selectOption('acq-v3');
+    const siteTraffic = page.getByRole('region', {name:'Website traffic · GA4'});
+    await siteTraffic.getByText(/GA4 report couldn’t be loaded/).waitFor();
+    assert.equal(ga4Reads, 1);
+    await page.getByRole('button', {name:'Load report',exact:true}).click();
+    await siteTraffic.getByText('GA4 sessions', {exact:true}).waitFor();
+    assert.equal(ga4Reads, 2);
+    assert.equal(await siteTraffic.getByText('18', {exact:true}).count(), 1);
 
   } catch (error) {
     t.diagnostic(output);
