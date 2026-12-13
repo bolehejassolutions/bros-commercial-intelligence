@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import {refreshContentPageSession} from "@/lib/content/content-auth-proxy";
 import { updateSession } from "@/lib/supabase/proxy";
 import { usesNeonPreviewAuthentication } from "@/lib/bci/neon-preview-route-policy";
 import {requiresContentNeonMiddleware,isContentDevPreviewEnabled} from "@/lib/content/neon-content-auth-gate";
@@ -14,7 +15,7 @@ export async function proxy(request: NextRequest) {
       return new NextResponse(null,{status:404,headers:{'cache-control':'no-store'}});
     const route=classifyContentOwnerReleasePath(request.nextUrl.pathname);
     if(route==='home')return NextResponse.redirect(new URL(contentOwnerReleasePath,ownerOrigin),307);
-    if(route==='content')return NextResponse.next({request});
+    if(route==='content')return refreshContentPageSession(request);
     return new NextResponse(null,{status:404,headers:{'cache-control':'no-store'}});
   }
   // Dedicated CONTENT Neon Auth is isolated to Preview and its exact own paths.
@@ -27,7 +28,7 @@ export async function proxy(request: NextRequest) {
       const origin=contentPrivatePreviewOrigin();
       if(!origin||request.nextUrl.origin!==origin)
         return new NextResponse(null,{status:404,headers:{'cache-control':'no-store'}});
-      return NextResponse.next({request});
+      return refreshContentPageSession(request);
     }
     try {
       return await getContentNeonAuth().middleware({loginUrl:'/content/dev/sign-in'})(request);

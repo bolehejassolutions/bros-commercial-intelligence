@@ -1,6 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
+      "fix/content-owner-session-renewal-20261213": false,
       "work/content-dev-authenticated-parity-20261112": false,
       "work/content-dev-recovery-integration-20261113": false,
       "work/content-draft-retry-after-reload-20261113": false,

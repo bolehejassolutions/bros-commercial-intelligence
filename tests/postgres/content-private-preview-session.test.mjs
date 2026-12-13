@@ -17,14 +17,15 @@ const fixture=inline(`
    {name:options.cookieOptions.name+'-code-verifier',value:'synthetic',options:{maxAge:10000}},
   ]);return {data:{url:origin+'/auth/v1/authorize'},error:null};},
  }});
- export const createContentSupabaseRehearsalIdentity=()=>async()=>({id:'verified'});
+ export const contentAuthIdentity=()=>async()=>({id:'verified'});
  export const createContentSdkSessionVerifier=()=>()=>null;
  export const getContentNeonAuth=()=>({});
  export const attempts=()=>calls;
 `);
 const s=await readFile(new URL('../../lib/content/content-private-preview-session.ts',import.meta.url),'utf8');
+const cookieClient=inline(stripTypeScriptTypes((await readFile(new URL('../../lib/content/content-auth-client.ts',import.meta.url),'utf8')).replace('@supabase/ssr',fixture)));
 const code=stripTypeScriptTypes(s.replace("import 'server-only';","")
- .replace(/from '([^']+)'/g,(_,name)=>"from '"+(name==='./content-owner-release.ts'?new URL('../../lib/content/content-owner-release.ts',import.meta.url).href:name==='./content-private-preview-google.mjs'
+ .replace(/from '([^']+)'/g,(_,name)=>"from '"+(name==='./content-auth-client.ts'?cookieClient:name==='./content-owner-release.ts'?new URL('../../lib/content/content-owner-release.ts',import.meta.url).href:name==='./content-private-preview-google.mjs'
   ?new URL('../../lib/content/content-private-preview-google.mjs',import.meta.url).href:fixture)+"'"));
 const {contentPrivatePreviewOrigin,handleContentSupabasePreviewAuth,createContentPreviewSessionVerifier}=await import(inline(code));
 const {attempts,writtenCookies}=await import(fixture);
