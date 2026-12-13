@@ -62,7 +62,7 @@ const stamp=Date.parse('2026-12-13T00:00:00Z'),draft={...registeredJpgReviewDraf
 const hash=preparePausedCampaignPlan(freshScope,draft,14000,stamp).planSha256;
 const policies=['demand_reviewed_plan_append','demand_reviewed_plan_membership','demand_reviewed_plan_read'].map(policyname=>({policyname,digest:'a'.repeat(64)}));
 const reg={...freshScope,planSha256:hash,registeredAt:new Date(stamp-1000).toISOString(),appendUntil:new Date(stamp+60000).toISOString(),policies};
-const goodWriter={connection_ok:true,restricted_role:true,rls_ok:true,grants_ok:true,member_ok:true,current_window:true,policies};
+const goodWriter={connection_ok:true,restricted_role:true,rls_ok:true,grants_ok:true,member_ok:true,current_window:true,role_memberships:[],policies};
 test('fresh writer preflight is read-only and fails closed on exact scope, catalog drift and expiry',async()=>{
   const queries=[];
   const pool=(row=goodWriter,unexpected=0)=>()=>({connect:async()=>({query:async(sql,params)=>{queries.push([sql,params]);
@@ -136,4 +136,71 @@ test('combined review binds both checks to one plan, rechecks creative expiry, a
   }
   assert.equal(creativeCalls,5);assert.equal(journalCalls,5);
   assert.equal((await send({action:'create_paused',draft,planSha256:hash,authorization:'CREATE_PAUSED_ONLY'})).status,403);
+});
+
+test('a server-owned Preview admin pin permits only the exact single non-inheritable and non-assumable edge',async()=>{
+  let queries=0;
+  const pin={grantee:'fixture_operator',grantor:'fixture_cloud_admin'};
+  const edge={role:'bros_demand_paused_plan_writer',...pin,admin:true,inherit:false,canSet:false};
+  const pinned={...reg,previewAdminGrant:pin};
+  const run=(registration,edges,extra={})=>inspectHostedDurableJournal(()=>({connect:async()=>({
+    query:async(sql)=>{queries++;return {rows:sql.includes('AS connection_ok')?[{...goodWriter,...extra,role_memberships:edges}]:sql.includes('AS unexpected')?[{unexpected:0}]:[]};},release:()=>{}})}),
+    JSON.stringify(registration),freshScope,hash,()=>stamp);
+  for(const invalid of [null,{...pin,arbitrary:true},{...pin,grantee:'bros_demand_paused_plan_writer'},{...pin,grantor:'bad grantor'}])
+    assert.equal((await run({...reg,previewAdminGrant:invalid},[edge])).status,'UNVERIFIED');
+  assert.equal(queries,0);
+  assert.deepEqual(await run(pinned,[edge]),{status:'READ_ONLY_WRITER_PREFLIGHT_PASS',writeEnabled:false,durableAppendVerified:false,providerExecutionVerified:false});
+  assert.equal((await run(reg,[edge])).status,'UNVERIFIED');
+  assert.equal((await run(pinned,[edge],{grants_ok:false})).status,'UNVERIFIED');
+  for(const edges of [undefined,[],[edge,edge],[{...edge,grantee:'other'}],[{...edge,grantor:'other'}],
+    [{...edge,role:'other',grantee:edge.role}],[{...edge,admin:false}],[{...edge,inherit:true}],[{...edge,canSet:true}]])
+    assert.equal((await run(pinned,edges)).status,'UNVERIFIED');
+});
+
+test('read-only Preview queries verify actual PostgreSQL memberships and policy pins', {skip:!process.env.PGLITE_QA_MODULE},async()=>{
+  const {PGlite}=await import(process.env.PGLITE_QA_MODULE);
+  const db=new PGlite(),writer='bros_demand_paused_plan_writer';
+  try{
+    await db.exec(`
+      CREATE ROLE ${writer} LOGIN NOINHERIT;
+      CREATE ROLE fixture_operator NOLOGIN;
+      CREATE SCHEMA bci_dev;
+      CREATE TABLE bci_dev.tenant_memberships(tenant_id uuid, principal_id uuid, product text, active boolean, revoked_at timestamptz);
+      CREATE TABLE bci_dev.demand_meta_pilot_events(tenant_id uuid, principal_id uuid, product text, policy_key text);
+      INSERT INTO bci_dev.tenant_memberships VALUES ('${freshScope.tenantId}','${freshScope.principalId}','demand',true,NULL);
+      ALTER TABLE bci_dev.tenant_memberships ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE bci_dev.tenant_memberships FORCE ROW LEVEL SECURITY;
+      ALTER TABLE bci_dev.demand_meta_pilot_events ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE bci_dev.demand_meta_pilot_events FORCE ROW LEVEL SECURITY;
+      GRANT USAGE ON SCHEMA bci_dev TO ${writer};
+      GRANT SELECT(tenant_id,principal_id,product,active,revoked_at) ON bci_dev.tenant_memberships TO ${writer};
+      GRANT SELECT,INSERT ON bci_dev.demand_meta_pilot_events TO ${writer};
+      CREATE POLICY demand_reviewed_plan_membership ON bci_dev.tenant_memberships FOR SELECT TO ${writer}
+        USING (tenant_id::text=current_setting('bci.tenant_id',true) AND principal_id::text=current_setting('bci.principal_id',true) AND product='demand');
+      CREATE POLICY demand_reviewed_plan_read ON bci_dev.demand_meta_pilot_events FOR SELECT TO ${writer}
+        USING (tenant_id::text=current_setting('bci.tenant_id',true) AND principal_id::text=current_setting('bci.principal_id',true)
+          AND product='demand' AND policy_key='bros-demand-paused-v1:${hash}');
+      CREATE POLICY demand_reviewed_plan_append ON bci_dev.demand_meta_pilot_events FOR INSERT TO ${writer} WITH CHECK (false);
+      GRANT ${writer} TO fixture_operator WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+    `);
+    const p=await db.query(`SELECT policyname,encode(sha256(convert_to(jsonb_build_array(tablename,policyname,permissive,roles,cmd,qual,with_check)::text,'UTF8')),'hex') AS digest
+      FROM pg_policies WHERE schemaname='bci_dev' ORDER BY policyname`);
+    const now=Date.now(), registration={...reg,policies:p.rows,
+      registeredAt:new Date(now-1000).toISOString(),appendUntil:new Date(now+60000).toISOString()};
+    const pin={grantee:'fixture_operator',grantor:'postgres'};
+    await db.exec('SET SESSION AUTHORIZATION '+writer);
+    const queries=[];
+    const pool=()=>({connect:async()=>({query:async(sql,params=[])=>{
+      queries.push(sql);
+      // PGlite boots its disposable postgres database; production pins the exact DEV DB name.
+      return db.query(sql.replace("current_database()='bros_intelligence_dev'","current_database()='postgres'"),params);
+    },release:()=>{}})});
+    const run=(cfg)=>inspectHostedDurableJournal(pool,JSON.stringify(cfg),freshScope,hash);
+    assert.equal((await run(registration)).status,'UNVERIFIED');
+    assert.equal((await run({...registration,previewAdminGrant:{...pin,grantor:'someone_else'}})).status,'UNVERIFIED');
+    assert.deepEqual(await run({...registration,previewAdminGrant:pin}),{status:'READ_ONLY_WRITER_PREFLIGHT_PASS',
+      writeEnabled:false,durableAppendVerified:false,providerExecutionVerified:false});
+    assert.equal(queries.filter(q=>q==='BEGIN READ ONLY').length,3);
+    assert.ok(!queries.some(q=>/^\s*(INSERT|UPDATE|DELETE|ALTER|GRANT|SET ROLE)\b/i.test(q)));
+  }finally{await db.close();}
 });
