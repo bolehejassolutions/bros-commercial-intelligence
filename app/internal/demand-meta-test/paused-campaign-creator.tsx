@@ -37,6 +37,7 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
   const [packetNotice,setPacketNotice]=useState(''),[renditionNotice,setRenditionNotice]=useState('');
   const [jpgNotice,setJpgNotice]=useState(''),[jpgPacket,setJpgPacket]=useState('');
   const [jpgReceipt,setJpgReceipt]=useState(''),[jpgReceiptNotice,setJpgReceiptNotice]=useState('');
+  const [freshPlanJson,setFreshPlanJson]=useState(''),[freshReviewNotice,setFreshReviewNotice]=useState('');
   const packetJson=preview?serializePausedPlanReviewPacket(preview.plan,preview.blockers):'';
   async function request(payload?:unknown){
     const jwt=await getToken();const r=await fetch(endpoint,{method:payload?'POST':'GET',cache:'no-store',credentials:'same-origin',redirect:'error',
@@ -128,6 +129,26 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
     if(!packetJson||busy)return;
     try{await navigator.clipboard.writeText(packetJson);setPacketNotice('Review JSON copied. No campaign was changed.');}
     catch{setPacketNotice('Clipboard unavailable. Select and copy the JSON below.');}
+  }
+  async function verifyFreshPlan(){
+    if(busy||!signedIn||!registeredRenditionReview||!freshPlanJson.trim())return;
+    setBusy(true);setFreshReviewNotice('');
+    try{
+      const fields=['name','budgetMinor','durationDays','startTime','landingUrl','primaryText','headline','description','imageHash'];
+      const value:unknown=JSON.parse(freshPlanJson);
+      if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==fields.length||
+        !fields.every(k=>Object.hasOwn(value,k)))throw Error('Use the exact plan draft JSON, without a receipt or approval.');
+      const r=await request({action:'review_single_plan_acceptance',draft:value});
+      if(r.source!=='BROS_DEMAND_SINGLE_PLAN_ACCEPTANCE_REVIEW'||typeof r.planSha256!=='string'||!(/^[a-f0-9]{64}$/).test(r.planSha256)||
+         r.canCreate!==false||r.creationAuthorized!==false||r.activationAuthorized!==false||r.spendAuthorized!==false||
+         r.durableAppendVerified!==false||r.providerExecutionVerified!==false||typeof r.creativeVerified!=='boolean'||
+         typeof r.journalPreflightVerified!=='boolean'||
+         r.status!==(r.creativeVerified&&r.journalPreflightVerified?'READ_ONLY_GATES_VERIFIED':'READ_ONLY_GATES_INCOMPLETE'))
+        throw Error('Unexpected Preview response. No write was requested.');
+      setFreshReviewNotice('Plan '+r.planSha256.slice(0,8)+': JPG '+(r.creativeVerified?'verified':'unverified')+
+        '; journal '+(r.journalPreflightVerified?'verified':'unverified')+'. Campaign creation stays locked.');
+    }catch(e){setFreshReviewNotice(e instanceof SyntaxError?'The plan draft is not valid JSON.':e instanceof Error?e.message:'Read-only review unavailable.');}
+    finally{setBusy(false);}
   }
   async function reviewOriginalJpg(){
     if(!preview||busy||!signedIn||!registeredRenditionReview||preview.plan.planSha256!==REGISTERED_JPG_PLAN_SHA256)return;
@@ -231,6 +252,14 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
       {!blankDraft&&<p>The shortcut does not overwrite the current draft. Open a fresh tab to use it again.</p>}
       {renditionNotice&&<p role='status'>{renditionNotice}</p>}
     </div>}
+    {registeredRenditionReview&&signedIn&&<fieldset>
+      <legend>Read-only acceptance for a fresh JPG plan</legend>
+      <p>Use only the exact plan draft JSON, not the signed receipt or any credentials.</p>
+      <label>Exact plan draft JSON<textarea rows={4} maxLength={8192} disabled={busy} value={freshPlanJson}
+        onChange={e=>{setFreshPlanJson(e.target.value);setFreshReviewNotice('');}} /></label>
+      <button type='button' disabled={busy||!freshPlanJson.trim()} onClick={verifyFreshPlan}>Verify JPG and Neon journal</button>
+      {freshReviewNotice&&<p role='status'>{freshReviewNotice}</p>}
+    </fieldset>}
     {setup.length>0&&<ul>{setup.map(x=><li key={x}>{blockers[x]||'A setup requirement remains unverified.'}</li>)}</ul>}
     <label>Campaign name<input value={name} maxLength={100} disabled={busy} onChange={e=>{changed();setName(e.target.value);}}/></label>
     <label>Lifetime budget (MYR)<input value={budget} inputMode='decimal' disabled={busy} onChange={e=>{changed();setBudget(e.target.value);}}/></label>

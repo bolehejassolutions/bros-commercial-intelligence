@@ -65,7 +65,7 @@ async function prepareFixture(root) {
     ].join('\n')),
     writeFile(join(standalone, 'page.tsx'), [
       'import Workspace from "@/apps/demand/app/workspace";',
-      'export default function Page() { return <Workspace enabled ga4Enabled authEndpoint="http://localhost/api/auth" release={false} pausedCreatorEnabled={false} />; }',
+      'export default function Page() { return <Workspace enabled ga4Enabled authEndpoint="http://localhost/api/auth" release={false} pausedCreatorEnabled={true} />; }',
     ].join('\n')),
     cp(join(repo, 'app/api/internal/demand-meta/route.ts'), join(api, 'route.ts')),
     cp(join(repo, 'app/api/internal/demand-meta-campaigns/route.ts'), join(campaigns, 'route.ts')),
@@ -314,6 +314,37 @@ test('DEMAND browser displays and copies validated reports and withholds invalid
     const workspaceErrors = [];
     page.on('pageerror', error => workspaceErrors.push(error.message));
     await page.goto(origin + '/internal/demand/standalone');
+    const jpgGate=page.getByRole('group',{name:'Read-only acceptance for a fresh JPG plan'});
+    const submitJpg=jpgGate.getByRole('button',{name:'Verify JPG and Neon journal'});
+    const draftJson=jpgGate.getByLabel('Exact plan draft JSON');
+    await submitJpg.waitFor();
+    assert.equal(await submitJpg.isEnabled(),false);
+    await draftJson.fill(JSON.stringify({receipt:'must not be sent'}));
+    await submitJpg.click();
+    await jpgGate.getByText('Use the exact plan draft JSON, without a receipt or approval.').waitFor();
+    const draft={name:'Browser fixture draft',budgetMinor:100,durationDays:1,startTime:'2027-01-02T02:00:00.000Z',
+      landingUrl:'https://bros.bolehejas.com/',primaryText:'Review only',headline:'Synthetic draft',description:'',imageHash:'a'.repeat(32)};
+    const status={source:'BROS_DEMAND_SINGLE_PLAN_ACCEPTANCE_REVIEW',planSha256:'b'.repeat(64),status:'READ_ONLY_GATES_VERIFIED',
+      creativeVerified:true,journalPreflightVerified:true,canCreate:false,creationAuthorized:false,activationAuthorized:false,
+      spendAuthorized:false,durableAppendVerified:false,providerExecutionVerified:false};
+    let requests=0,unexpected=false;
+    const intercept=async route=>{
+      ++requests;
+      assert.equal(route.request().method(),'POST');
+      assert.deepEqual(route.request().postDataJSON(),{action:'review_single_plan_acceptance',draft});
+      await route.fulfill({status:200,headers:{'cache-control':'private,no-store'},json:{...status,canCreate:unexpected}});
+    };
+    await context.route(campaignRouteUrl,intercept);
+    await draftJson.fill(JSON.stringify(draft));
+    await submitJpg.click();
+    await jpgGate.getByText('Plan bbbbbbbb: JPG verified; journal verified. Campaign creation stays locked.').waitFor();
+    unexpected=true;
+    await submitJpg.click();
+    await jpgGate.getByText('Unexpected Preview response. No write was requested.').waitFor();
+    assert.equal(requests,2);
+    await context.unroute(campaignRouteUrl,intercept);
+    await draftJson.fill('');
+    assert.equal(await submitJpg.isEnabled(),false);
     const campaignPicker = page.getByRole('navigation', {name:'DEMAND workspace'}).getByRole('combobox');
     try { await campaignPicker.selectOption('acq-v3', {timeout:15_000}); }
     catch (error) {
