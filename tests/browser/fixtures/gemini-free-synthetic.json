@@ -1,0 +1,78 @@
+{
+  "environment": "local-dev",
+  "model": "gemini-3.1-flash-lite",
+  "synthetic": true,
+  "output": {
+    "strategy": {
+      "positioning": "Pakar jahitan teliti yang mengutamakan kepuasan pelanggan melalui ketepatan.",
+      "core_message": "Ukuran yang tepat adalah kunci kepada busana yang selesa dan sempurna.",
+      "offer_angle": "Demonstrasi langkah mudah menyemak ukuran sebelum proses jahitan bermula.",
+      "platform_strategy": [
+        "Instagram Reels untuk visual demonstrasi teknik."
+      ]
+    },
+    "angles": [
+      {
+        "title": "Ketelitian Sebelum Jahitan",
+        "hook": "Ingin baju anda sentiasa tampak sempurna?",
+        "reason": "Mendidik pelanggan tentang kepentingan proses verifikasi ukuran untuk mengelakkan kesilapan."
+      }
+    ],
+    "scripts": [
+      {
+        "title": "Tutorial Verifikasi Ukuran",
+        "hook": "Jangan biarkan baju anda tersilap potong.",
+        "body": "Di kedai kami, kami memastikan setiap inci ukuran disemak semula bersama pelanggan sebelum fabrik dipotong. Inilah rahsia keselesaan sebenar.",
+        "cta": "Datang ke kedai kami untuk pengalaman jahitan yang teliti."
+      }
+    ],
+    "scenes": [
+      {
+        "scene_number": 1,
+        "duration_seconds": 8,
+        "visual_prompt": "Seorang tukang jahit sedang menggunakan pita pengukur pada fabrik dengan teliti di sebuah kedai jahitan yang estetik dan klasik.",
+        "motion_prompt": "Kamera bergerak perlahan (slow zoom) ke arah tangan tukang jahit yang sedang melaraskan pita pengukur.",
+        "narration": "Sebelum kami mulakan jahitan, kami pastikan setiap ukuran adalah tepat untuk keselesaan anda.",
+        "dialogue": "Pastikan semuanya betul sebelum kita potong."
+      }
+    ],
+    "visuals": [
+      {
+        "title": "Proses Pengukuran Fiksyen",
+        "prompt": "Ruang kerja tukang jahit yang kemas dengan gulungan kain berwarna-warni, pencahayaan lembut, suasana profesional dan tenang."
+      }
+    ],
+    "captions": [
+      {
+        "platform": "Instagram",
+        "caption": "Ketelitian adalah keutamaan kami. Setiap ukuran disemak untuk memastikan busana fiksyen anda tampak sempurna setiap masa. #TailorMalaysia #SeniJahitan #Ketelitian"
+      }
+    ],
+    "publish_plan": [
+      {
+        "day": 1,
+        "platform": "Instagram",
+        "content_type": "Video",
+        "objective": "Meningkatkan kesedaran tentang kualiti perkhidmatan dan ketelitian kedai."
+      }
+    ]
+  },
+  "qc": {
+    "pass": true,
+    "score": 90,
+    "issues": [
+      {
+        "severity": "low",
+        "category": "cta",
+        "field": "scripts[0].cta",
+        "reason": "The CTA is generic; adding a specific location or an invitation to book a consultation would increase conversion potential."
+      }
+    ],
+    "fixes": [
+      {
+        "field": "scripts[0].cta",
+        "replacement": "Klik pautan di bio untuk tempahan slot ukuran anda hari ini!"
+      }
+    ]
+  }
+}

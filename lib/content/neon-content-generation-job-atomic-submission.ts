@@ -6,7 +6,7 @@ import type {JobPool, JobPrincipal} from './neon-content-generation-job-restrict
 export type JobSubmission = Readonly<{workspaceId:string; campaignId:string; idempotencyKey:string}>;
 
 /** Resolve scope and enqueue or replay on the same principal-bound connection. */
-export function createPooledContentJobSubmitter(pool: JobPool) {
+export function createPooledContentJobSubmitter(pool: JobPool, onlyTenant?:string) {
  return async (principal: JobPrincipal, input: JobSubmission) =>
   restrictedContentJobTransaction({pool, purpose:'submit', principal})(async query => {
    const {rows} = await query(`SELECT w.tenant_id FROM content_dev.workspaces w
@@ -17,6 +17,7 @@ export function createPooledContentJobSubmitter(pool: JobPool) {
     [principal.userId, input.workspaceId, input.campaignId]);
    if (rows.length !== 1 || typeof rows[0].tenant_id !== 'string') throw new ContentReadDenied();
    const tenantId = rows[0].tenant_id;
+   if (onlyTenant&&tenantId!==onlyTenant) throw new ContentReadDenied();
    await query("SELECT set_config('content.tenant_id',$1,true)", [tenantId]);
    // A second fresh key must observe the first transaction's queued job, even
    // when two tabs submit concurrently. The database releases this lock at commit.

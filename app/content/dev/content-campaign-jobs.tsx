@@ -33,12 +33,13 @@ type Props = {
   workspaceId: string;
   campaignId: string;
   allowSubmission: boolean;
+  publicAutoEnabled?: boolean;
   emptyDraft: boolean;
   onReloadCampaign: () => void;
   onExpired: () => void;
 };
 
-export default function CampaignJobs({workspaceId, campaignId, allowSubmission, emptyDraft, onReloadCampaign, onExpired}: Props) {
+export default function CampaignJobs({workspaceId, campaignId, allowSubmission, publicAutoEnabled=false, emptyDraft, onReloadCampaign, onExpired}: Props) {
   const endpoint = '/api/content/dev/workspaces/' + encodeURIComponent(workspaceId) + '/generation-jobs';
   const [opened, setOpened] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -138,7 +139,7 @@ export default function CampaignJobs({workspaceId, campaignId, allowSubmission, 
         <button type="button" onClick={onReloadCampaign}>Muatkan hasil kempen</button>}
       {allowSubmission && emptyDraft && history.state === 'ready' && <button type="button"
         disabled={sending || history.jobs.some(job => job.status !== 'failed')}
-        onClick={submit}>Hantar permintaan penjanaan</button>}
+        onClick={submit}>{publicAutoEnabled?'Jana daripada bahan awam':'Hantar permintaan penjanaan'}</button>}
       {message && <p role="status">{message}</p>}
     </div>}
   </details>;
