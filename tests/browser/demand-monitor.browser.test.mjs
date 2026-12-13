@@ -37,6 +37,8 @@ async function prepareFixture(root) {
         '@/lib/demand/meta-paused-campaign-runtime': [source + '/tests/browser/demand-monitor-fixture.ts'],
         '@/lib/demand/meta-direct-runtime': [source + '/tests/browser/demand-monitor-fixture.ts'],
         '@/lib/bci/neon-preview-client-token': ['./fixture-preview-auth.ts'],
+        '@neondatabase/auth': ['./fixture-preview-auth.ts'],
+        '@neondatabase/auth/vanilla/adapters': ['./fixture-preview-auth.ts'],
         '@/*': [source + '/*'],
       } },
       include: ['app/**/*.tsx', 'app/**/*.ts'],
@@ -56,6 +58,8 @@ async function prepareFixture(root) {
       'export default function Page() { return <AcqMonitor dashboard getToken={async () => "demand.browser.fixture"} />; }',
     ].join('\n')),
     writeFile(join(root, 'fixture-preview-auth.ts'), [
+      'export function createAuthClient() { return {}; }',
+      'export function BetterAuthVanillaAdapter() { return {}; }',
       'export async function requestNeonPreviewSession() { return true; }',
       'export async function requestNeonPreviewToken() { return "demand.browser.fixture"; }',
     ].join('\n')),
@@ -307,8 +311,15 @@ test('DEMAND browser displays and copies validated reports and withholds invalid
         json: { source:'GA4_DATA_API', view:'acq-v3', since:params.get('since'), until:params.get('until'),
           state:'reported', sessions:18, engagedSessions:11 } });
     });
+    const workspaceErrors = [];
+    page.on('pageerror', error => workspaceErrors.push(error.message));
     await page.goto(origin + '/internal/demand/standalone');
-    await page.getByLabel('Campaign', {exact:true}).selectOption('acq-v3');
+    const campaignPicker = page.getByRole('navigation', {name:'DEMAND workspace'}).getByRole('combobox');
+    try { await campaignPicker.selectOption('acq-v3', {timeout:15_000}); }
+    catch (error) {
+      t.diagnostic(JSON.stringify({ errors:workspaceErrors, body:(await page.locator('body').innerText()).slice(0,1200) }));
+      throw error;
+    }
     const siteTraffic = page.getByRole('region', {name:'Website traffic · GA4'});
     await siteTraffic.getByText(/GA4 report couldn’t be loaded/).waitFor();
     assert.equal(ga4Reads, 1);
