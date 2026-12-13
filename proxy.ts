@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import {refreshContentPageSession} from "@/lib/content/content-auth-proxy";
 import { updateSession } from "@/lib/supabase/proxy";
 import { usesNeonPreviewAuthentication } from "@/lib/bci/neon-preview-route-policy";
 import {requiresContentNeonMiddleware,isContentDevPreviewEnabled} from "@/lib/content/neon-content-auth-gate";
@@ -16,7 +17,7 @@ export async function proxy(request: NextRequest) {
       const origin=contentPrivatePreviewOrigin();
       if(!origin||request.nextUrl.origin!==origin)
         return new NextResponse(null,{status:404,headers:{'cache-control':'no-store'}});
-      return NextResponse.next({request});
+      return refreshContentPageSession(request);
     }
     try {
       return await getContentNeonAuth().middleware({loginUrl:'/content/dev/sign-in'})(request);

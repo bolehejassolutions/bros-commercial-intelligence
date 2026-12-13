@@ -1,12 +1,11 @@
 import 'server-only';
-import {createServerClient} from '@supabase/ssr';
+import {createContentAuthClient} from './content-auth-client.ts';
+import {contentAuthIdentity} from './content-auth-identity.ts';
 import {callbackPath,handleContentPreviewGoogle} from './content-private-preview-google.mjs';
 import {cookies,headers} from 'next/headers';
-import {createContentSupabaseRehearsalIdentity} from './content-supabase-rehearsal-identity.mjs';
 import {createContentSdkSessionVerifier} from './neon-content-sdk-session.ts';
 import {getContentNeonAuth} from '@/lib/content/neon-content-sdk-auth-server.ts';
 
-const authOrigin='https://frdzdmpeokwubqwdzitn.supabase.co';
 export function usesContentSupabasePreview(){return process.env.CONTENT_PRIVATE_SUPABASE_AUTH==='true';}
 export function contentPrivatePreviewOrigin(env=process.env):string|null{
  const host=env.CONTENT_PRIVATE_PREVIEW_HOST;
@@ -21,29 +20,14 @@ function requestAllowed(request:Request){
  return origin!==null&&new URL(request.url).origin===origin&&
    (request.method==='GET'||(request.method==='POST'&&request.headers.get('origin')===origin));
 }
-const previewCookieName=/^__Host-bros-content-preview(?:-(?:code-verifier|flows-code-verifier|flow-[0-9a-f]{32}-code-verifier))?(?:\.\d+)?$/;
-const isCodeVerifier=(name:string)=>/-code-verifier(?:\.\d+)?$/.test(name);
 async function authClient(){
- const key=process.env.CONTENT_PRIVATE_SUPABASE_PUBLIC_KEY;
- if(!key?.startsWith('sb_publishable_'))throw new Error('Missing dedicated CONTENT publishable key');
  const jar=await cookies();
- return createServerClient(authOrigin,key,{
-  cookieOptions:{name:'__Host-bros-content-preview',path:'/',secure:true,httpOnly:true,sameSite:'lax'},
-  cookies:{getAll:()=>jar.getAll().filter(({name})=>previewCookieName.test(name)),setAll:entries=>{
-    for(const {name,value,options} of entries){
-     if(!previewCookieName.test(name))
-       throw new Error('Unexpected CONTENT cookie namespace');
-     jar.set(name,value,{...options,...(isCodeVerifier(name)&&options.maxAge!==0?{maxAge:600}:{}),domain:undefined,path:'/',secure:true,httpOnly:true,sameSite:'lax'});
-    }
-  }},
+ return createContentAuthClient(process.env.CONTENT_PRIVATE_SUPABASE_PUBLIC_KEY,()=>jar.getAll(),entries=>{
+  for(const {name,value,options} of entries)jar.set(name,value,options);
  });
 }
 function reader(client?:Awaited<ReturnType<typeof authClient>>){
- return createContentSupabaseRehearsalIdentity({
-  enabled:true,target:process.env.VERCEL_ENV,authOrigin,
-  allowedAuthId:process.env.CONTENT_PRIVATE_SUPABASE_AUTH_ID,
-  allowedEmail:process.env.CONTENT_PRIVATE_SUPABASE_EMAIL,
- },async()=> (client??await authClient()).auth);
+ return contentAuthIdentity(process.env,async()=> (client??await authClient()).auth);
 }
 export function createContentPreviewSessionVerifier(){
  if(!usesContentSupabasePreview())return createContentSdkSessionVerifier(getContentNeonAuth());
