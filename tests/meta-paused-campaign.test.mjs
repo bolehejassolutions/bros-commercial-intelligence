@@ -5,6 +5,7 @@ import {readFile,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {createBoundedPausedTrial} from '../lib/demand/bounded-paused-trial.ts';
+import {createHostedSinglePausedExecution} from '../lib/demand/hosted-single-paused-execution.ts';
 import {DEMAND_META_APP} from '../lib/marketing-operator/meta-connection.ts';
 import {preparePausedCampaignPlan,restorePausedCampaignPlan,pausedCampaignBodies} from '../lib/demand/meta-paused-campaign-plan.ts';
 import {createPausedCampaignService} from '../lib/demand/meta-paused-campaign-service.ts';
@@ -441,7 +442,7 @@ test("rollback-only Preview can review but cannot claim a durable journal or iss
   assert.equal(f.calls.filter(x=>x.init.method==="POST").length,0);
 });
 
-for(const kind of ['PNG','JPG']) test('DEMAND '+kind+' single-plan path survives interruption with a durable restricted journal (offline Meta)',{skip:!process.env.PGLITE_QA_MODULE},async()=>{
+for(const kind of ['PNG','JPG','HOSTED_JPG']) test('DEMAND '+kind+' single-plan path survives interruption with a durable restricted journal (offline Meta)',{skip:!process.env.PGLITE_QA_MODULE},async()=>{
   const moduleUrl=process.env.PGLITE_QA_MODULE;
   assert.ok(moduleUrl.startsWith('file:'));
   const {PGlite}=await import(moduleUrl);
@@ -451,12 +452,12 @@ for(const kind of ['PNG','JPG']) test('DEMAND '+kind+' single-plan path survives
   let db;
   try{
     const at=Date.now(), expiry=new Date(Math.floor((at+3600000)/1000)*1000).toISOString();
-    const raw={...draft(),...(kind==='JPG'?{imageHash:exactJpgReuse.imageHash}:{})}; // Synthetic plan only.
+    const raw={...draft(),...(kind!=='PNG'?{imageHash:exactJpgReuse.imageHash}:{})}; // Synthetic plan only.
     const plan=preparePausedCampaignPlan(scope,raw,14000,now);
     const f=fixture(false,plan.planSha256,async()=>{},true,plan.imageHash);
     const proof={state:'PAUSED_JPG_CREATIVE_ELIGIBILITY_VERIFIED',planSha256:plan.planSha256,imageHash:plan.imageHash,
       expiresAt:new Date(now+3600000).toISOString(),creationAuthorized:false,activationAuthorized:false,spendAuthorized:false};
-    const creativeVerifierOptions=kind==='JPG'?{verifyJpgEligibilityForPlan:async(s,p)=>s.tenantId===scope.tenantId&&s.principalId===scope.principalId&&p.planSha256===plan.planSha256?proof:null}
+    const creativeVerifierOptions=kind!=='PNG'?{verifyJpgEligibilityForPlan:async(s,p)=>s.tenantId===scope.tenantId&&s.principalId===scope.principalId&&p.planSha256===plan.planSha256?proof:null}
       :{verifyCreativeForPlan:verifyMockCreativePlan};
     const sql=await readFile(new URL('../docs/DEMAND_DEV_ONE_PLAN_JOURNAL_REVIEW_ONLY.sql',import.meta.url),'utf8');
     db=new PGlite(dir);
@@ -493,9 +494,38 @@ for(const kind of ['PNG','JPG']) test('DEMAND '+kind+' single-plan path survives
       .stage(scope,raw,plan.planSha256),/SINGLE_PAUSED_WINDOW_CLOSED/);
     await assert.rejects(()=>open({environment:{...f.env,BROS_DEMAND_META_PAUSED_APPROVED_PLAN_SHA256:undefined}})
       .stage(scope,raw,plan.planSha256),/PAUSED_PLAN_OWNER_APPROVAL_REQUIRED/);
-    await assert.rejects(()=>open(kind==='JPG'?{verifyJpgEligibilityForPlan:async()=>null}:{verifyCreativeForPlan:async()=>null}).stage(scope,raw,plan.planSha256),/PAUSED_CREATIVE_EVIDENCE_REQUIRED/);
+    await assert.rejects(()=>open(kind!=='PNG'?{verifyJpgEligibilityForPlan:async()=>null}:{verifyCreativeForPlan:async()=>null}).stage(scope,raw,plan.planSha256),/PAUSED_CREATIVE_EVIDENCE_REQUIRED/);
     assert.equal(submits().length,0);
-    const trial=open();
+    function hosted(environmentOverrides={},verify=creativeVerifierOptions.verifyJpgEligibilityForPlan,inspectJournal){
+      const until=new Date(now+10*60000).toISOString();
+      const record={...scope,planSha256:plan.planSha256,registeredAt:new Date(now-1000).toISOString(),expiresAt:until,
+        purpose:'DEMAND_STANDALONE_PREVIEW_SINGLE_PAUSED_ONLY',appendEvidenceSha256:'3'.repeat(64)};
+      const registration={...scope,planSha256:plan.planSha256,registeredAt:record.registeredAt,appendUntil:until,
+        policies:['demand_reviewed_plan_append','demand_reviewed_plan_membership','demand_reviewed_plan_read'].map(policyname=>({policyname,digest:'4'.repeat(64)}))};
+      const environment={...f.env,VERCEL_ENV:'preview',BROS_DEMAND_STANDALONE_EXECUTION:'owner-approved-v1',
+        BROS_DEMAND_STANDALONE_EXECUTION_REGISTRATION:JSON.stringify(record),BROS_DEMAND_DURABLE_JOURNAL_REGISTRATION:JSON.stringify(registration),
+        ...environmentOverrides};
+      return createHostedSinglePausedExecution({environment,enabled:()=>true,now:()=>now,
+        transaction:()=>tx,transport:f.transport,verifyJpg:verify,inspectJournal:inspectJournal??(async()=>({
+          status:'READ_ONLY_WRITER_PREFLIGHT_PASS',writeEnabled:false,durableAppendVerified:false,providerExecutionVerified:false}))});
+    }
+    const req={scope,draft:raw,hash:plan.planSha256,host:exactJpgReuse.previewHost,reauthorize:async()=>{}};
+    function tryHosted(){const run=hosted();return {stage:()=>run({...req,operation:'stage'}),reconcile:()=>run({...req,operation:'reconcile'})};}
+    if(kind==='HOSTED_JPG'){
+      for(const change of [{VERCEL_ENV:'production'},{BROS_DEMAND_STANDALONE_EXECUTION:undefined},
+          {BROS_DEMAND_STANDALONE_EXECUTION_REGISTRATION:undefined},{BROS_DEMAND_META_PAUSED_APPROVED_PLAN_SHA256:'f'.repeat(64)},
+          {BROS_DEMAND_DURABLE_JOURNAL_REGISTRATION:undefined}]){
+        assert.equal(await hosted(change)({...req,operation:'stage'}),null);
+      }
+      assert.equal(await hosted()({...req,host:'elsewhere.test',operation:'stage'}),null);
+      assert.equal(await hosted()({...req,scope:{...scope,principalId:scope.tenantId},operation:'stage'}),null);
+      await assert.rejects(hosted()({...req,draft:{...raw,budgetMinor:13999},operation:'stage'}),/SINGLE_PAUSED_PLAN_REQUIRED/);
+      await assert.rejects(hosted({},undefined,async()=>({status:'UNVERIFIED',writeEnabled:false,durableAppendVerified:false,providerExecutionVerified:false}))
+        ({...req,operation:'stage'}),/DURABLE_WRITER_PREFLIGHT_UNVERIFIED/);
+      await assert.rejects(hosted({},async()=>null)({...req,operation:'stage'}),/CREATIVE_EVIDENCE_REQUIRED/);
+      assert.equal(submits().length,0);
+    }
+    const trial=kind==='HOSTED_JPG'?tryHosted():open();
     assert.equal((await trial.stage(scope,raw,plan.planSha256)).completedSteps,1);
     assert.equal((await trial.stage(scope,raw,plan.planSha256)).completedSteps,2);
     f.interruptCreative();
@@ -503,7 +533,7 @@ for(const kind of ['PNG','JPG']) test('DEMAND '+kind+' single-plan path survives
     assert.equal(submits().length,3);
     await db.close(); db=new PGlite(dir,{database});
     await db.exec('SET SESSION AUTHORIZATION bros_demand_paused_plan_writer');
-    const resumed=open();
+    const resumed=kind==='HOSTED_JPG'?tryHosted():open();
     await assert.rejects(()=>resumed.stage(scope,raw,plan.planSha256),/RECONCILE_REQUIRED/);
     assert.equal(submits().length,3);
     const unresolved=[...f.objects].find(([,obj])=>obj.object_story_spec);

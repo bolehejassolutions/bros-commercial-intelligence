@@ -13,9 +13,11 @@ import { createHostedJpgEligibilityVerifier } from "./hosted-jpg-eligibility.ts"
 
 import type {DurableJournalPreflight} from "./hosted-durable-journal-preflight.ts";
 import type {PreviewJournalReview} from "./preview-journal-policy-review.ts";
+import {createHostedSinglePausedExecution} from "./hosted-single-paused-execution.ts";
+import type {PilotTransaction} from "./meta-pilot-ledger.ts";
 import type {PilotScope} from "./meta-pilot-ledger.ts";
 
-type CampaignRuntime = Pick<typeof demandMetaPilotRuntime,"enabled"|"providerActionsEnabled"|"authorize"|"authorizeContentDemand"|"campaignTransaction"|"verifyCampaignLedger"> & {inspectJournal?:(scope:PilotScope,hash:string)=>Promise<PreviewJournalReview|null>;inspectDurableJournal?:(scope:PilotScope,hash:string)=>Promise<DurableJournalPreflight>};
+type CampaignRuntime = Pick<typeof demandMetaPilotRuntime,"enabled"|"providerActionsEnabled"|"authorize"|"authorizeContentDemand"|"campaignTransaction"|"verifyCampaignLedger"> & {inspectJournal?:(scope:PilotScope,hash:string)=>Promise<PreviewJournalReview|null>;inspectDurableJournal?:(scope:PilotScope,hash:string)=>Promise<DurableJournalPreflight>;boundedPreviewTransaction?:PilotTransaction};
 
 export function createDemandPausedCampaignRuntimeHandler(runtime:CampaignRuntime,
   readAcq?:Parameters<typeof createPausedCampaignHttpHandler>[0]["readAcq"], standalone=false) {
@@ -40,22 +42,33 @@ export function createDemandPausedCampaignRuntimeHandler(runtime:CampaignRuntime
       return demandContentReusePublicKey(record.publicKeyPem);
     } catch {return null;}
   };
-  return createPausedCampaignHttpHandler({
-    enabled:runtime.enabled, providerActionsEnabled:runtime.providerActionsEnabled,
-    authorize:runtime.authorize, creativeReview:()=>source()?.review??null, readAcq,
-    verifyReviewedMetaImage:standalone, registeredRenditionReview:standalone,
-    inspectJournal:standalone?runtime.inspectJournal:undefined,
-    inspectDurableJournal:standalone?runtime.inspectDurableJournal:undefined,
-    authorizeJpgReview:standalone?runtime.authorizeContentDemand:undefined,
-    jpgReviewOwnerKey:standalone?reviewOwnerKey:undefined,
-    verifyJpgEligibility:standalone?createHostedJpgEligibilityVerifier({
+  const verifyJpgEligibility=standalone?createHostedJpgEligibilityVerifier({
       environment:process.env,enabled:runtime.enabled,now:Date.now,reviewOwnerKey,
       authorizeBoth:runtime.authorizeContentDemand,
       readJpg:async(imageHash,reauthorize)=>createPausedCampaignService({
         environment:process.env,application:'demand',reauthorize,now:Date.now,journalProbeOnly:true,
         ledger:()=>{throw Error('JPG_ELIGIBILITY_READ_ONLY');},
       }).readReviewedJpg(imageHash),
-    }):undefined,
+    }):undefined;
+  const boundedPreviewOperation=standalone && verifyJpgEligibility && runtime.inspectDurableJournal && runtime.boundedPreviewTransaction
+    ? (req:Parameters<NonNullable<Parameters<typeof createPausedCampaignHttpHandler>[0]['boundedPreviewOperation']>>[0])=>
+      createHostedSinglePausedExecution({
+        environment:process.env,enabled:runtime.enabled,now:Date.now,
+        inspectJournal:runtime.inspectDurableJournal!,
+        transaction:()=>runtime.boundedPreviewTransaction!,
+        verifyJpg:(scope,plan)=>verifyJpgEligibility(scope,plan,req.host,req.jwt,req.reauthorize),
+      })(req)
+    :undefined;
+  return createPausedCampaignHttpHandler({
+    enabled:runtime.enabled, providerActionsEnabled:standalone?()=>false:runtime.providerActionsEnabled,
+    authorize:runtime.authorize, creativeReview:()=>source()?.review??null, readAcq,
+    verifyReviewedMetaImage:standalone, registeredRenditionReview:standalone,
+    inspectJournal:standalone?runtime.inspectJournal:undefined,
+    inspectDurableJournal:standalone?runtime.inspectDurableJournal:undefined,
+    authorizeJpgReview:standalone?runtime.authorizeContentDemand:undefined,
+    jpgReviewOwnerKey:standalone?reviewOwnerKey:undefined,
+    verifyJpgEligibility,
+    boundedPreviewOperation,
     service:(_scope,reauthorize,jwt)=>createPausedCampaignService({
       environment:process.env,application:standalone ? 'demand' : 'bci',reauthorize,now:Date.now,
       verifyLedger:runtime.verifyCampaignLedger,journalProbeOnly:standalone,

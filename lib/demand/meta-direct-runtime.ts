@@ -271,7 +271,7 @@ export const demandMetaPilotRuntime = {
 
 /** Standalone gets only the PAUSED creator dependencies, not the legacy routes. */
 export function createStandaloneCampaignRuntime(admitted: () => boolean): Pick<typeof demandMetaPilotRuntime,
-  "enabled"|"providerActionsEnabled"|"authorize"|"authorizeContentDemand"|"campaignTransaction"|"verifyCampaignLedger"> & {inspectJournal:(scope:import("./meta-pilot-ledger.ts").PilotScope,hash:string)=>ReturnType<typeof inspectPreviewJournal>; inspectDurableJournal:(scope:import("./meta-pilot-ledger.ts").PilotScope,hash:string)=>Promise<DurableJournalPreflight>} {
+  "enabled"|"providerActionsEnabled"|"authorize"|"authorizeContentDemand"|"campaignTransaction"|"verifyCampaignLedger"> & {inspectJournal:(scope:import("./meta-pilot-ledger.ts").PilotScope,hash:string)=>ReturnType<typeof inspectPreviewJournal>; inspectDurableJournal:(scope:import("./meta-pilot-ledger.ts").PilotScope,hash:string)=>Promise<DurableJournalPreflight>; boundedPreviewTransaction:PilotTransaction} {
   const authorize=async (jwt:string)=>{
     if(!admitted())throw Error("DEMAND_SESSION_REJECTED");
     return authorizeDemandOperator(jwt,admitted);
@@ -311,7 +311,12 @@ export function createStandaloneCampaignRuntime(admitted: () => boolean): Pick<t
           grants[0].principalId!==scope.principalId||grants[0].tenantId.toLowerCase()!==scope.tenantId)throw Error();
       return scope;
     },
-    // Dedicated Preview credential is for rolled-back verification only.
+    boundedPreviewTransaction:(async fn=>{
+      if(!admitted()||process.env.VERCEL_ENV!=='preview'||
+         process.env.BROS_DEMAND_STANDALONE_EXECUTION!=='owner-approved-v1')throw Error('PREVIEW_EXECUTION_DISABLED');
+      return createPgPilotTransaction(getDurablePreflightPool())(fn);
+    }) satisfies PilotTransaction,
+    // Legacy standalone transaction remains probe-only.
     campaignTransaction:async ()=>{throw Error("PREVIEW_JOURNAL_PROBE_ONLY");},
     inspectDurableJournal:(scope,hash)=>inspectHostedDurableJournal(getDurablePreflightPool,
       process.env.BROS_DEMAND_DURABLE_JOURNAL_REGISTRATION,scope,hash),

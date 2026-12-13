@@ -206,3 +206,21 @@ test('read-only Preview queries verify actual PostgreSQL memberships and policy 
     assert.ok(!queries.some(q=>/^\s*(INSERT|UPDATE|DELETE|ALTER|GRANT|SET ROLE)\b/i.test(q)));
   }finally{await db.close();}
 });
+
+test('bounded standalone HTTP operations cannot fall back to legacy creation or retry',async()=>{
+  let legacy=0,entered=[];
+  const handler=createPausedCampaignHttpHandler({enabled:()=>true,providerActionsEnabled:()=>false,
+    authorize:async()=>freshScope,service:()=>({stage:async()=>{legacy++;},reconcile:async()=>{legacy++;},retryCreative:async()=>{legacy++;}}),
+    boundedPreviewOperation:async req=>{entered.push(req.operation);assert.equal(req.hash,hash);
+      assert.deepEqual(req.scope,freshScope);assert.equal(req.host,exactJpgReuse.previewHost);await req.reauthorize();return null;}});
+  const origin='https://'+exactJpgReuse.previewHost;
+  const send=data=>handler(new Request(origin+'/api/internal/demand-meta-campaigns',{method:'POST',headers:{
+    Origin:origin,'Content-Type':'application/json',Authorization:'Bearer a.b.c'},body:JSON.stringify(data)}));
+  const base={draft,planSha256:hash};
+  for(const [action,authorization] of [['create_paused','CREATE_PAUSED_ONLY'],['reconcile','RECONCILE_PAUSED_ONLY']])
+    assert.equal((await send({action,authorization,...base})).status,403);
+  assert.equal((await send({action:'retry_creative',authorization:'RETRY_RECONCILED_PAUSED_CREATIVE',recoveryReceipt:'fixture',...base})).status,403);
+  assert.equal((await send({action:'create_paused',authorization:'CREATE_PAUSED_ONLY',ownerApproved:true,...base})).status,400);
+  assert.equal(legacy,0);
+  assert.deepEqual(entered,['stage','reconcile']);
+});

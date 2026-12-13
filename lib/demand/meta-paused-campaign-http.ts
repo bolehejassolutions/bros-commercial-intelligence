@@ -21,6 +21,7 @@ type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jw
   jpgReviewOwnerKey?:()=>KeyObject|null;
   authorizeJpgReview?:(jwt:string)=>Promise<PilotScope>;
   verifyJpgEligibility?:(scope:PilotScope,plan:PausedCampaignPlan,host:string,jwt:string,reauthorize:()=>Promise<void>)=>ReturnType<typeof verifyPausedJpgCreativeApproval>;
+  boundedPreviewOperation?:(input:{operation:'stage'|'reconcile';host:string;scope:PilotScope;draft:unknown;hash:string;jwt:string;reauthorize:()=>Promise<void>})=>Promise<unknown|null>;
   inspectJournal?:(scope:PilotScope,hash:string)=>Promise<PreviewJournalReview|null>;
   inspectDurableJournal?:(scope:PilotScope,hash:string)=>Promise<DurableJournalPreflight>;
   creativeReview?:()=>ReturnType<typeof createDemandCreativeReview>|null;
@@ -226,6 +227,10 @@ export function createPausedCampaignHttpHandler(deps:Deps){
       }
       if(p.action==='reconcile'&&Object.keys(p).length===4&&Object.hasOwn(p,'draft')&&
          typeof p.planSha256==='string'&&/^[a-f0-9]{64}$/.test(p.planSha256)&&p.authorization==='RECONCILE_PAUSED_ONLY') {
+        if (deps.boundedPreviewOperation) {
+          const result=await deps.boundedPreviewOperation({operation:'reconcile',host:url.host,scope,draft:p.draft,hash:p.planSha256,jwt:auth.slice(7),reauthorize});
+          return result===null?json({error:'Exact Preview operation is not authorized.'},403):json(result,200);
+        }
         if (!deps.providerActionsEnabled?.()) return json({error:'Provider actions require separate owner approval.'},403);
         return json(await service.reconcile(scope,p.draft,p.planSha256,p.authorization),200);
       }
@@ -236,6 +241,10 @@ export function createPausedCampaignHttpHandler(deps:Deps){
       }
       if(p.action==='create_paused'&&Object.keys(p).length===4&&Object.hasOwn(p,'draft')&&
          typeof p.planSha256==='string'&&/^[a-f0-9]{64}$/.test(p.planSha256)&&p.authorization==='CREATE_PAUSED_ONLY') {
+        if (deps.boundedPreviewOperation) {
+          const result=await deps.boundedPreviewOperation({operation:'stage',host:url.host,scope,draft:p.draft,hash:p.planSha256,jwt:auth.slice(7),reauthorize});
+          return result===null?json({error:'Exact Preview operation is not authorized.'},403):json(result,200);
+        }
         if (!deps.providerActionsEnabled?.()) return json({error:'Provider actions require separate owner approval.'},403);
         return json(await service.stage(scope,p.draft,p.planSha256,p.authorization),200);
       }
