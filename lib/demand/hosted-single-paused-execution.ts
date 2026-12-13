@@ -38,6 +38,10 @@ function approved(env:NodeJS.ProcessEnv,scope:PilotScope,hash:string,now:number)
   }catch{return null;}
 }
 
+export function hasStandalonePausedExecutionConfiguration(env:NodeJS.ProcessEnv,host:string,scope:PilotScope,hash:string,now:number){
+  return host===exactJpgReuse.previewHost&&!!approved(env,scope,hash,now);
+}
+
 /** Standalone protected Preview only. No caller receipt/approval, no generic enablement,
  * no BCI/Production route, no creative resubmit, activation or budget mutation. */
 export function createHostedSinglePausedExecution(deps:Deps){

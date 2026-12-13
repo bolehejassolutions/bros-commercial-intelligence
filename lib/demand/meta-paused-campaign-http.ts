@@ -21,6 +21,7 @@ type Deps={enabled:()=>boolean;providerActionsEnabled?:()=>boolean;authorize:(jw
   jpgReviewOwnerKey?:()=>KeyObject|null;
   authorizeJpgReview?:(jwt:string)=>Promise<PilotScope>;
   verifyJpgEligibility?:(scope:PilotScope,plan:PausedCampaignPlan,host:string,jwt:string,reauthorize:()=>Promise<void>)=>ReturnType<typeof verifyPausedJpgCreativeApproval>;
+  boundedPreviewConfigured?:(scope:PilotScope,hash:string,host:string)=>boolean;
   boundedPreviewOperation?:(input:{operation:'stage'|'reconcile';host:string;scope:PilotScope;draft:unknown;hash:string;jwt:string;reauthorize:()=>Promise<void>})=>Promise<unknown|null>;
   inspectJournal?:(scope:PilotScope,hash:string)=>Promise<PreviewJournalReview|null>;
   inspectDurableJournal?:(scope:PilotScope,hash:string)=>Promise<DurableJournalPreflight>;
@@ -123,12 +124,14 @@ export function createPausedCampaignHttpHandler(deps:Deps){
           Number.isFinite(at)&&Number.isFinite(expires)&&new Date(expires).toISOString()===creative.expiresAt&&expires>at&&expires-at<=3600000;
         const journalVerified=journal.status==='READ_ONLY_WRITER_PREFLIGHT_PASS'&&journal.writeEnabled===false&&
           journal.durableAppendVerified===false&&journal.providerExecutionVerified===false;
+        const pausedExecutionConfigured=creativeVerified&&journalVerified&&deps.boundedPreviewConfigured?.(scope,plan.planSha256,url.host)===true;
         return json({source:'BROS_DEMAND_SINGLE_PLAN_ACCEPTANCE_REVIEW',planSha256:plan.planSha256,
           status:creativeVerified&&journalVerified?'READ_ONLY_GATES_VERIFIED':'READ_ONLY_GATES_INCOMPLETE',
-          creativeVerified,journalPreflightVerified:journalVerified,
+          creativeVerified,journalPreflightVerified:journalVerified,pausedExecutionConfigured,
           blockers:[...(!creativeVerified?['JPG_ELIGIBILITY_UNVERIFIED']:[]),
             ...(!journalVerified?['DURABLE_WRITER_PREFLIGHT_UNVERIFIED']:[]),
-            'DURABLE_APPEND_ACCEPTANCE_REQUIRED','SEPARATE_OWNER_EXECUTION_APPROVAL_REQUIRED','LIVE_ACCEPTANCE_LOCKED'],
+            ...(pausedExecutionConfigured?['EXPLICIT_PAUSED_OPERATOR_ACTION_REQUIRED']:
+              ['DURABLE_APPEND_ACCEPTANCE_REQUIRED','SEPARATE_OWNER_EXECUTION_APPROVAL_REQUIRED','LIVE_ACCEPTANCE_LOCKED'])],
           canCreate:false,creationAuthorized:false,activationAuthorized:false,spendAuthorized:false,
           durableAppendVerified:false,providerExecutionVerified:false},200);
       }

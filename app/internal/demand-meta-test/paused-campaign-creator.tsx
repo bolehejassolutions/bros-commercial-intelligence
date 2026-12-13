@@ -38,6 +38,8 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
   const [jpgNotice,setJpgNotice]=useState(''),[jpgPacket,setJpgPacket]=useState('');
   const [jpgReceipt,setJpgReceipt]=useState(''),[jpgReceiptNotice,setJpgReceiptNotice]=useState('');
   const [freshPlanJson,setFreshPlanJson]=useState(''),[freshReviewNotice,setFreshReviewNotice]=useState('');
+  const [freshExecution,setFreshExecution]=useState<{draft:unknown;hash:string}|null>(null);
+  const [freshConfirmed,setFreshConfirmed]=useState(false),[freshHold,setFreshHold]=useState(false),[freshActionNotice,setFreshActionNotice]=useState('');
   const packetJson=preview?serializePausedPlanReviewPacket(preview.plan,preview.blockers):'';
   async function request(payload?:unknown){
     const jwt=await getToken();const r=await fetch(endpoint,{method:payload?'POST':'GET',cache:'no-store',credentials:'same-origin',redirect:'error',
@@ -132,7 +134,7 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
   }
   async function verifyFreshPlan(){
     if(busy||!signedIn||!registeredRenditionReview||!freshPlanJson.trim())return;
-    setBusy(true);setFreshReviewNotice('');
+    setBusy(true);setFreshReviewNotice('');setFreshExecution(null);setFreshConfirmed(false);setFreshHold(false);setFreshActionNotice('');
     try{
       const fields=['name','budgetMinor','durationDays','startTime','landingUrl','primaryText','headline','description','imageHash'];
       const value:unknown=JSON.parse(freshPlanJson);
@@ -145,10 +147,37 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
          typeof r.journalPreflightVerified!=='boolean'||
          r.status!==(r.creativeVerified&&r.journalPreflightVerified?'READ_ONLY_GATES_VERIFIED':'READ_ONLY_GATES_INCOMPLETE'))
         throw Error('Unexpected Preview response. No write was requested.');
+      const configured=r.pausedExecutionConfigured===true;
+      if(configured&&!(r.creativeVerified&&r.journalPreflightVerified))throw Error('Unexpected Preview response. No write was requested.');
+      if(configured)setFreshExecution({draft:value,hash:r.planSha256});
       setFreshReviewNotice('Plan '+r.planSha256.slice(0,8)+': JPG '+(r.creativeVerified?'verified':'unverified')+
-        '; journal '+(r.journalPreflightVerified?'verified':'unverified')+'. Campaign creation stays locked.');
+        '; journal '+(r.journalPreflightVerified?'verified':'unverified')+
+        (configured?'. Read-only review complete. Any write is a separate operator action.':'. Campaign creation stays locked.'));
     }catch(e){setFreshReviewNotice(e instanceof SyntaxError?'The plan draft is not valid JSON.':e instanceof Error?e.message:'Read-only review unavailable.');}
     finally{setBusy(false);}
+  }
+  async function runFreshOperation(reconcile:boolean){
+    if(!freshExecution||busy||!signedIn||(!reconcile&&(!freshConfirmed||freshHold)))return;
+    const {draft,hash}=freshExecution;
+    setBusy(true);setFreshConfirmed(false);setFreshActionNotice('');
+    try{
+      const r=await request({action:reconcile?'reconcile':'create_paused',draft,planSha256:hash,
+        authorization:reconcile?'RECONCILE_PAUSED_ONLY':'CREATE_PAUSED_ONLY'});
+      if(r.source!=='BROS_DEMAND_PAUSED_CREATOR'||r.planSha256!==hash||r.activationAvailable!==false||r.spendAuthorized!==false||
+        !['CREATING_PAUSED','CREATED_PAUSED_VERIFIED','RECOVERED_PAUSED','RECOVERY_HELD'].includes(r.status)||
+        (r.status!=='RECOVERY_HELD'&&(r.committedReadback!==true||r.providerReadbackVerified!==true)))
+        throw Error('Write or readback unconfirmed. Reconcile this exact plan before trying another step.');
+      if(r.status==='CREATED_PAUSED_VERIFIED'){
+        setFreshExecution(null);setFreshHold(false);setFreshActionNotice('All PAUSED objects verified. Activation and spending remain unavailable.');
+      }else{
+        const held=r.status==='RECOVERY_HELD'||(reconcile&&r.canContinue!==true);
+        setFreshHold(held);
+        setFreshActionNotice(held?'Reconciliation is on hold. No automatic retry will be sent.':
+          'The last step was verified. Confirm again only to run the next PAUSED step.');
+      }
+    }catch{
+      setFreshHold(true);setFreshActionNotice('Operation not confirmed. Reconcile the exact plan before attempting another step.');
+    }finally{setBusy(false);}
   }
   async function reviewOriginalJpg(){
     if(!preview||busy||!signedIn||!registeredRenditionReview||preview.plan.planSha256!==REGISTERED_JPG_PLAN_SHA256)return;
@@ -256,9 +285,18 @@ export default function PausedCampaignCreator({getToken,signedIn,onSessionExpire
       <legend>Read-only acceptance for a fresh JPG plan</legend>
       <p>Use only the exact plan draft JSON, not the signed receipt or any credentials.</p>
       <label>Exact plan draft JSON<textarea rows={4} maxLength={8192} disabled={busy} value={freshPlanJson}
-        onChange={e=>{setFreshPlanJson(e.target.value);setFreshReviewNotice('');}} /></label>
+        onChange={e=>{setFreshPlanJson(e.target.value);setFreshReviewNotice('');setFreshActionNotice('');
+          setFreshExecution(null);setFreshConfirmed(false);setFreshHold(false);}} /></label>
       <button type='button' disabled={busy||!freshPlanJson.trim()} onClick={verifyFreshPlan}>Verify JPG and Neon journal</button>
       {freshReviewNotice&&<p role='status'>{freshReviewNotice}</p>}
+      {freshExecution&&<div>
+        <p>Exact plan <code>{freshExecution.hash.slice(0,8)}</code>. One explicit PAUSED step per submission. No activation or spend.</p>
+        <label><input type='checkbox' checked={freshConfirmed} disabled={busy||freshHold}
+          onChange={e=>setFreshConfirmed(e.target.checked)}/> Confirm one PAUSED step for this exact plan</label>
+        <button type='button' disabled={busy||freshHold||!freshConfirmed} onClick={()=>void runFreshOperation(false)}>Run one PAUSED step</button>
+        <button type='button' disabled={busy} onClick={()=>void runFreshOperation(true)}>Reconcile this exact plan</button>
+      </div>}
+      {freshActionNotice&&<p role='status'>{freshActionNotice}</p>}
     </fieldset>}
     {setup.length>0&&<ul>{setup.map(x=><li key={x}>{blockers[x]||'A setup requirement remains unverified.'}</li>)}</ul>}
     <label>Campaign name<input value={name} maxLength={100} disabled={busy} onChange={e=>{changed();setName(e.target.value);}}/></label>

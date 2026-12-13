@@ -327,12 +327,22 @@ test('DEMAND browser displays and copies validated reports and withholds invalid
     const status={source:'BROS_DEMAND_SINGLE_PLAN_ACCEPTANCE_REVIEW',planSha256:'b'.repeat(64),status:'READ_ONLY_GATES_VERIFIED',
       creativeVerified:true,journalPreflightVerified:true,canCreate:false,creationAuthorized:false,activationAuthorized:false,
       spendAuthorized:false,durableAppendVerified:false,providerExecutionVerified:false};
-    let requests=0,unexpected=false;
+    let requests=0,unexpected=false,configured=false,simulatedWrites=0;
     const intercept=async route=>{
       ++requests;
       assert.equal(route.request().method(),'POST');
-      assert.deepEqual(route.request().postDataJSON(),{action:'review_single_plan_acceptance',draft});
-      await route.fulfill({status:200,headers:{'cache-control':'private,no-store'},json:{...status,canCreate:unexpected}});
+      const body=route.request().postDataJSON();
+      if(body.action==='create_paused'){
+        simulatedWrites++;
+        assert.deepEqual(body,{action:'create_paused',authorization:'CREATE_PAUSED_ONLY',draft,planSha256:status.planSha256});
+        await route.fulfill({status:200,headers:{'cache-control':'private,no-store'},json:{source:'BROS_DEMAND_PAUSED_CREATOR',
+          planSha256:status.planSha256,status:'CREATING_PAUSED',spendAuthorized:false,activationAvailable:false,
+          committedReadback:true,providerReadbackVerified:true}});
+      }else{
+        assert.deepEqual(body,{action:'review_single_plan_acceptance',draft});
+        await route.fulfill({status:200,headers:{'cache-control':'private,no-store'},json:{...status,
+          canCreate:unexpected,pausedExecutionConfigured:configured}});
+      }
     };
     await context.route(campaignRouteUrl,intercept);
     await draftJson.fill(JSON.stringify(draft));
@@ -342,6 +352,18 @@ test('DEMAND browser displays and copies validated reports and withholds invalid
     await submitJpg.click();
     await jpgGate.getByText('Unexpected Preview response. No write was requested.').waitFor();
     assert.equal(requests,2);
+    assert.equal(await jpgGate.getByRole('button',{name:'Run one PAUSED step'}).count(),0);
+    configured=true;unexpected=false;
+    await submitJpg.click();
+    const stageStep=jpgGate.getByRole('button',{name:'Run one PAUSED step'});
+    await stageStep.waitFor();
+    assert.equal(await stageStep.isEnabled(),false);
+    await jpgGate.getByRole('checkbox',{name:'Confirm one PAUSED step for this exact plan'}).check();
+    await stageStep.click();
+    await jpgGate.getByText('The last step was verified. Confirm again only to run the next PAUSED step.').waitFor();
+    assert.equal(simulatedWrites,1);
+    assert.equal(await stageStep.isEnabled(),false);
+    assert.equal(requests,4);
     await context.unroute(campaignRouteUrl,intercept);
     await draftJson.fill('');
     assert.equal(await submitJpg.isEnabled(),false);

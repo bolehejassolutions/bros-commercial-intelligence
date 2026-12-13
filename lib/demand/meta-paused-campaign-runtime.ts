@@ -13,7 +13,7 @@ import { createHostedJpgEligibilityVerifier } from "./hosted-jpg-eligibility.ts"
 
 import type {DurableJournalPreflight} from "./hosted-durable-journal-preflight.ts";
 import type {PreviewJournalReview} from "./preview-journal-policy-review.ts";
-import {createHostedSinglePausedExecution} from "./hosted-single-paused-execution.ts";
+import {createHostedSinglePausedExecution,hasStandalonePausedExecutionConfiguration} from "./hosted-single-paused-execution.ts";
 import type {PilotTransaction} from "./meta-pilot-ledger.ts";
 import type {PilotScope} from "./meta-pilot-ledger.ts";
 
@@ -69,6 +69,9 @@ export function createDemandPausedCampaignRuntimeHandler(runtime:CampaignRuntime
     jpgReviewOwnerKey:standalone?reviewOwnerKey:undefined,
     verifyJpgEligibility,
     boundedPreviewOperation,
+    boundedPreviewConfigured:boundedPreviewOperation
+      ?(scope,hash,host)=>runtime.enabled()&&hasStandalonePausedExecutionConfiguration(process.env,host,scope,hash,Date.now())
+      :undefined,
     service:(_scope,reauthorize,jwt)=>createPausedCampaignService({
       environment:process.env,application:standalone ? 'demand' : 'bci',reauthorize,now:Date.now,
       verifyLedger:runtime.verifyCampaignLedger,journalProbeOnly:standalone,
