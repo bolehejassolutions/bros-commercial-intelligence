@@ -94,7 +94,7 @@ export function createHostedSinglePausedExecution(deps:Deps){
         requireTime();
         return proof;
       })});
-    return timed(req.operation,()=>req.operation==='stage'?adapter.stage(req.scope,req.draft,req.hash)
-      :adapter.reconcile(req.scope,req.draft,req.hash));
+    return req.operation==='stage'?timed('stage',()=>adapter.stage(req.scope,req.draft,req.hash))
+      :timed('reconcile',()=>adapter.reconcile(req.scope,req.draft,req.hash));
   };
 }

@@ -126,7 +126,7 @@ export function createPausedCampaignProvider(token:string,secret:string,rawTrans
         const createdAt=Date.parse(String(c.created_time));
         // Meta reports whole seconds; allow rounding down, but not unrelated historical campaigns.
         const intentSecond=Math.floor((campaignIntentAt??NaN)/1000)*1000;
-        const checks=step==='campaign'?{...campaignChecks(plan,c),
+        const checks:Record<string,boolean>=step==='campaign'?{...campaignChecks(plan,c),
           createdNearIntent:createdAt>=intentSecond&&createdAt<=intentSecond+60000}:
           step==='creative_a'?creativeChecks(plan,c):{account:c.account_id===PILOT.account.slice(4),
           campaign:c.campaign_id===snapshot.campaign?.id,adset:c.adset_id===snapshot.adset?.id,
