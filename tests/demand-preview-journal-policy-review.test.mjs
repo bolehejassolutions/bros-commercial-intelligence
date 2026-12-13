@@ -187,13 +187,15 @@ test('read-only Preview queries verify actual PostgreSQL memberships and policy 
       FROM pg_policies WHERE schemaname='bci_dev' ORDER BY policyname`);
     const now=Date.now(), registration={...reg,policies:p.rows,
       registeredAt:new Date(now-1000).toISOString(),appendUntil:new Date(now+60000).toISOString()};
-    const pin={grantee:'fixture_operator',grantor:'postgres'};
+    const names=(await db.query('SELECT current_database() AS database, current_user AS grantor')).rows[0];
+    assert.ok(['postgres','template1'].includes(names.database));
+    const pin={grantee:'fixture_operator',grantor:names.grantor};
     await db.exec('SET SESSION AUTHORIZATION '+writer);
     const queries=[];
     const pool=()=>({connect:async()=>({query:async(sql,params=[])=>{
       queries.push(sql);
-      // PGlite boots its disposable postgres database; production pins the exact DEV DB name.
-      return db.query(sql.replace("current_database()='bros_intelligence_dev'","current_database()='postgres'"),params);
+      // PGlite's disposable DB name differs by version; live still pins its DEV database.
+      return db.query(sql.replace("current_database()='bros_intelligence_dev'","current_database()='"+names.database+"'"),params);
     },release:()=>{}})});
     const run=(cfg)=>inspectHostedDurableJournal(pool,JSON.stringify(cfg),freshScope,hash);
     assert.equal((await run(registration)).status,'UNVERIFIED');
