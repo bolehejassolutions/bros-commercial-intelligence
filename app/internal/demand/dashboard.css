@@ -1,0 +1,15 @@
+.demand-dashboard-wrap { width: min(100%, 70rem); margin-inline: auto; }
+.demand-dashboard-header, .demand-dashboard-nav { display: flex; gap: .8rem 1rem; flex-wrap: wrap; align-items: center; }
+.demand-dashboard-header { justify-content: space-between; margin-block-end: 1.6rem; }
+.demand-dashboard h1 { font-size: clamp(2.25rem, 5vw, 3.8rem); letter-spacing: -.045em; margin: 0; }
+.demand-dashboard-lede { color: var(--bros-muted); max-width: 42rem; margin: .6rem 0 1.5rem; }
+.demand-dashboard-nav { margin-block-end: 1rem; }
+.demand-dashboard-nav a { color: var(--bros-cyan); }
+.demand-dashboard-nav button { margin-inline-start: auto; }
+.demand-dashboard #demand-monitor { min-width: 0; margin-top: 0; }
+.demand-dashboard .acq-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+.demand-dashboard .acq-metrics div { padding: .75rem; background: var(--bros-midnight); border: 1px solid var(--bros-stroke); border-radius: .6rem; }
+.demand-dashboard .acq-metrics dd { margin-bottom: 0; }
+.demand-dashboard-attention { border-inline-start: 3px solid var(--bros-gold); background: var(--bros-midnight); padding: .8rem 1rem; margin-block: 1.1rem; }
+.demand-dashboard .demand-dashboard-attention h3, .demand-dashboard .demand-dashboard-attention p { margin: .2rem 0; }
+.demand-dashboard-access { max-width: 33rem; }
