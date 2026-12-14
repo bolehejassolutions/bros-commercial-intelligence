@@ -1,4 +1,4 @@
-import {inspectMetaConnection} from '../marketing-operator/meta-connection.ts';
+import {inspectMetaConnection,type MetaApplication} from '../marketing-operator/meta-connection.ts';
 import {pilotMetaConfiguration} from './meta-pilot-environment.ts';
 import {createPausedCampaignProvider} from './meta-paused-campaign-provider.ts';
 import {demandCampaignBudgetCap,preparePausedCampaignPlan,restorePausedCampaignPlan,type PausedCampaignPlan} from './meta-paused-campaign-plan.ts';
@@ -7,29 +7,49 @@ import {createPilotLedger} from './meta-pilot-ledger.ts';
 import {creativeRetryNamespace,sealCreativeRecovery,verifyCreativeRecovery} from './meta-paused-recovery-receipt.ts';
 import type {createDemandCreativeAdmission} from './creative-admission.ts';
 import {bindDemandCreativeForReview} from './creative-plan-binding.ts';
+import {exactJpgReuse} from '../portfolio/content-jpg-reuse-review-contract.ts';
+import type {verifyPausedJpgCreativeApproval} from './paused-jpg-creative-approval.ts';
 const steps=['campaign','adset','creative_a','ad_a'] as const;
 type CreativeIntake=Awaited<ReturnType<ReturnType<typeof createDemandCreativeAdmission>>>;
 type VerifiedCreativePlan=Readonly<{intake:CreativeIntake;reviewDigest:string;
   planSha256:string;accountId:string;imageHash:string}>;
-type Deps={environment:NodeJS.ProcessEnv;ledger:(scope:PilotScope,sha:string)=>ReturnType<typeof createPilotLedger>;
-  reauthorize:()=>Promise<void>;now:()=>number;transport?:typeof fetch;verifyLedger?:(scope:PilotScope)=>Promise<unknown>;
+type Deps={environment:NodeJS.ProcessEnv;application?:MetaApplication;ledger:(scope:PilotScope,sha:string)=>Pick<ReturnType<typeof createPilotLedger>,'perform'|'snapshot'|'recoveryState'|'confirmRecovered'>;
+  reauthorize:()=>Promise<void>;now:()=>number;beforeIntent?:()=>void;beforeProviderWrite?:()=>void;transport?:typeof fetch;verifyLedger?:(scope:PilotScope)=>Promise<unknown>;
   /** Trusted server adapter: perform fresh immutable CONTENT admission and verify authoritative
    * evidence binding the approved copy and original media to this exact plan and Meta account image.
    * An image-library hash, caller assertion, or unsigned review digest alone is insufficient.
    */
-  verifyCreativeForPlan?:(scope:PilotScope,plan:PausedCampaignPlan)=>Promise<VerifiedCreativePlan|null>};
+  journalProbeOnly?:boolean;
+  singlePlanJournalOnly?:boolean;
+  verifyCreativeForPlan?:(scope:PilotScope,plan:PausedCampaignPlan)=>Promise<VerifiedCreativePlan|null>;
+  verifyJpgEligibilityForPlan?:(scope:PilotScope,plan:PausedCampaignPlan)=>ReturnType<typeof verifyPausedJpgCreativeApproval>};
 export function createPausedCampaignService(deps:Deps){
-  const config=pilotMetaConfiguration(deps.environment),env=config.environment;
+  const config=pilotMetaConfiguration(deps.environment,deps.application),env=config.environment;
   const cap=()=>demandCampaignBudgetCap(env);
-  const flags=()=>({enabled:env.BROS_DEMAND_META_PAUSED_CREATE==='operator-approved-v1',
+  const flags=()=>({enabled:!deps.journalProbeOnly&&env.BROS_DEMAND_META_PAUSED_CREATE==='operator-approved-v1',
     ledger:env.BROS_DEMAND_META_CREATOR_LEDGER==='reviewed-v1'});
   // The operator's submitted digest confirms the reviewed inputs. New provider
   // POSTs also require that exact tenant-bound digest in server configuration.
   const ownerApproved = (planSha256: string) =>
     env.BROS_DEMAND_META_PAUSED_APPROVED_PLAN_SHA256 === planSha256;
   const creativeBlocker='PAUSED_CREATIVE_EVIDENCE_REQUIRED';
+  // Only the separate DEMAND single-plan trial may consume this receipt.
+  // The hosted Preview remains probe-only and the BCI/PNG path is unchanged.
+  const jpgTrial=deps.application==='demand'&&deps.singlePlanJournalOnly===true&&!!deps.verifyJpgEligibilityForPlan;
+  const hasCreativeVerifier=()=>jpgTrial||!!deps.verifyCreativeForPlan;
   async function creativeApproved(scope:PilotScope,plan:PausedCampaignPlan){
     try{
+      if(jpgTrial){
+        if(plan.accountId!==exactJpgReuse.accountId||plan.imageHash!==exactJpgReuse.imageHash||
+           plan.planSha256===exactJpgReuse.planSha256||plan.status!=='PAUSED')return false;
+        const proof=await deps.verifyJpgEligibilityForPlan?.(scope,plan),at=deps.now();
+        const expires=Date.parse(proof?.expiresAt??'');
+        return !!proof&&proof.state==='PAUSED_JPG_CREATIVE_ELIGIBILITY_VERIFIED'&&
+          proof.planSha256===plan.planSha256&&proof.imageHash===plan.imageHash&&
+          proof.creationAuthorized===false&&proof.activationAuthorized===false&&proof.spendAuthorized===false&&
+          Number.isFinite(at)&&Number.isFinite(expires)&&new Date(expires).toISOString()===proof.expiresAt&&
+          expires>at&&expires-at<=3600000;
+      }
       const proof=await deps.verifyCreativeForPlan?.(scope,plan);
       return !!proof&&proof.planSha256===plan.planSha256&&proof.accountId===plan.accountId&&
         proof.imageHash===plan.imageHash&&proof.reviewDigest===bindDemandCreativeForReview(proof.intake,{
@@ -52,16 +72,28 @@ export function createPausedCampaignService(deps:Deps){
       return plan;
     }
   }
-  async function provider(){
-    if(config.managementCredentialConflict)throw Error('MANAGEMENT_CREDENTIAL_CONFLICT');
-    const status=await inspectMetaConnection('write',env,deps.transport,deps.now());
-    if(status.status!=='READY'||!env.META_ADS_MANAGEMENT_TOKEN||!env.META_APP_SECRET)throw Error('META_MANAGEMENT_CONNECTION_NOT_VERIFIED');
+  const inspectConnection=()=>inspectMetaConnection('write',env,deps.transport,deps.now(),deps.application);
+  function connectedProvider(){
+    if(!env.META_ADS_MANAGEMENT_TOKEN||!env.META_APP_SECRET)throw Error('META_MANAGEMENT_CONNECTION_NOT_VERIFIED');
     return createPausedCampaignProvider(env.META_ADS_MANAGEMENT_TOKEN,env.META_APP_SECRET,deps.transport);
   }
+  async function provider(){
+    if(config.managementCredentialConflict)throw Error('MANAGEMENT_CREDENTIAL_CONFLICT');
+    if((await inspectConnection()).status!=='READY')throw Error('META_MANAGEMENT_CONNECTION_NOT_VERIFIED');
+    return connectedProvider();
+  }
   return {
+    readReviewedJpg:async(imageHash:string)=>{
+      try{await deps.reauthorize();const bytes=await (await provider()).readJpgRendition(imageHash);
+        await deps.reauthorize();return bytes;}catch{return null;}
+    },
+    matchReviewedImage:async(imageHash:string,mediaSha256:string)=>{
+      try{await deps.reauthorize();const result=await (await provider()).matchImage(imageHash,mediaSha256);
+        await deps.reauthorize();return result;}catch{return 'UNVERIFIED' as const;}
+    },
     reconcile:async(scope:PilotScope,draft:unknown,expectedHash:string,authorization:string)=>{
       const f=flags();if(!f.enabled||!f.ledger||authorization!=='RECONCILE_PAUSED_ONLY')throw Error('PAUSED_RECOVERY_NOT_AUTHORIZED');
-      const plan=await planFor(scope,draft);
+      const plan=deps.singlePlanJournalOnly?restorePausedCampaignPlan(scope,draft,cap(),deps.now()):await planFor(scope,draft);
       if(plan.planSha256!==expectedHash)throw Error('PLAN_CHANGED_REVIEW_AGAIN');
       await deps.reauthorize();const p=await provider(),identities=await p.inputReadback(plan);
       const ledger=deps.ledger(scope,plan.planSha256),state=await ledger.recoveryState();
@@ -69,12 +101,12 @@ export function createPausedCampaignService(deps:Deps){
       let discovery:Awaited<ReturnType<typeof p.discoverPending>>|undefined;
       if(state.pending.length){
         const step=state.pending[0];
-        if(state.pending.length!==1||!['creative_a','ad_a'].includes(step)||
+        if(state.pending.length!==1||!['creative_a','ad_a',...(deps.singlePlanJournalOnly?['campaign']:[])].includes(step)||
           steps.find(k=>!state.confirmed[k]?.id)!==step)throw Error('PAUSED_RECOVERY_ORDER_INVALID');
-        discovery=await p.discoverPending(plan,state.confirmed,step as 'creative_a'|'ad_a');
+        discovery=await p.discoverPending(plan,state.confirmed,step as 'campaign'|'creative_a'|'ad_a',state.campaignIntentAt);
         if(discovery.status!=='EXACT_MATCH'){
           let validation;
-          if(step==='creative_a'&&discovery.status==='NO_MATCH'&&ownerApproved(plan.planSha256)&&
+          if(!deps.singlePlanJournalOnly&&step==='creative_a'&&discovery.status==='NO_MATCH'&&ownerApproved(plan.planSha256)&&
              await creativeApproved(scope,plan)){
             await deps.reauthorize();
             validation=await p.validateCreative(plan,identities);
@@ -88,7 +120,7 @@ export function createPausedCampaignService(deps:Deps){
             canContinue:false,activationAvailable:false,spendAuthorized:false};
         }
         const objectId=discovery.candidates[0].objectId;
-        if(step==='creative_a'){
+        if(step==='creative_a'&&!deps.singlePlanJournalOnly){
           const retry=deps.ledger(scope,creativeRetryNamespace(plan.planSha256)),retryState=await retry.recoveryState();
           if(retryState.pending.length===1&&retryState.pending[0]==='creative_a')await retry.confirmRecovered('creative_a',objectId,
             async()=>{await deps.reauthorize();await p.verify(plan,{...state.confirmed,creative_a:{id:objectId}},identities);});
@@ -103,11 +135,12 @@ export function createPausedCampaignService(deps:Deps){
       return {source:'BROS_DEMAND_PAUSED_CREATOR',status:complete?'CREATED_PAUSED_VERIFIED':'RECOVERED_PAUSED',
         planSha256:plan.planSha256,objects:Object.fromEntries(steps.filter(k=>confirmed[k]?.id).map(k=>[k,confirmed[k]!.id])),
         providerReadbackVerified:true,committedReadback:true,canContinue:!complete&&ownerApproved(plan.planSha256)&&
+          (!deps.singlePlanJournalOnly||Date.parse(plan.startTime)>deps.now()||!!confirmed.adset?.id)&&
           await creativeApproved(scope,plan),
         activationAvailable:false,spendAuthorized:false};
     },
     retryCreative:async(scope:PilotScope,draft:unknown,expectedHash:string,receipt:string,authorization:string)=>{
-      const f=flags();if(!f.enabled||!f.ledger||authorization!=='RETRY_RECONCILED_PAUSED_CREATIVE')throw Error('PAUSED_RETRY_NOT_AUTHORIZED');
+      const f=flags();if(deps.singlePlanJournalOnly||!f.enabled||!f.ledger||authorization!=='RETRY_RECONCILED_PAUSED_CREATIVE')throw Error('PAUSED_RETRY_NOT_AUTHORIZED');
       const plan=await planFor(scope,draft);if(plan.planSha256!==expectedHash)throw Error('PLAN_CHANGED_REVIEW_AGAIN');
       if(!ownerApproved(plan.planSha256))throw Error('PAUSED_PLAN_OWNER_APPROVAL_REQUIRED');
       verifyCreativeRecovery(scope,plan.planSha256,receipt,env.META_APP_SECRET||'',deps.now());
@@ -149,11 +182,15 @@ export function createPausedCampaignService(deps:Deps){
     },
     readiness:async()=>{
       const f=flags(),missing=[...(!f.enabled?['PAUSED_CREATION_NOT_ENABLED']:[]),...(!f.ledger?['CREATOR_LEDGER_NOT_REVIEWED']:[])];
-      if(!deps.verifyCreativeForPlan)missing.push(creativeBlocker);
-      let images:{items:{hash:string;name:string}[];partial:boolean}|null=null,connectionVerified=false;
-      try{images=await(await provider()).images();connectionVerified=true;}catch{missing.push('META_MANAGEMENT_OR_IMAGE_LIBRARY_UNVERIFIED');}
+      if(!hasCreativeVerifier())missing.push(creativeBlocker);
+      const connection=config.managementCredentialConflict ? null : await inspectConnection();
+      const connectionVerified=connection?.status==='READY';
+      let images:{items:{hash:string;name:string}[];partial:boolean}|null=null;
+      if(connectionVerified){try{images=await connectedProvider().images();}catch{/* separate from connection */}}
+      if(!connectionVerified||!images)missing.push('META_MANAGEMENT_OR_IMAGE_LIBRARY_UNVERIFIED');
       return {source:'BROS_DEMAND_PAUSED_CREATOR',maximumBudgetMinor:cap(),currency:'MYR',missing,
-        images,connectionVerified,activationAvailable:false};
+        images,connectionVerified,connectionReason:connection?.reason??'META_MANAGEMENT_TOKEN_CONFIGURATION_CONFLICT',
+        connectionPhase:connection?.providerFailure?.phase??null,activationAvailable:false};
     },
     preview:async(scope:PilotScope,draft:unknown)=>{
       const plan=await planFor(scope,draft),f=flags();
@@ -162,7 +199,8 @@ export function createPausedCampaignService(deps:Deps){
       if(!await creativeApproved(scope,plan))blockers.push(creativeBlocker);
       let snapshot={},providerVerified=false;
       try{const p=await provider();await p.inputReadback(plan);providerVerified=true;}catch{blockers.push('META_ACCOUNT_IMAGE_OR_IDENTITIES_UNVERIFIED');}
-      if(f.ledger)try{snapshot=await deps.ledger(scope,plan.planSha256).snapshot();}catch{blockers.push('LEDGER_UNAVAILABLE_OR_RECONCILIATION_REQUIRED');}
+      if(deps.journalProbeOnly)blockers.push('DURABLE_JOURNAL_NOT_ENABLED');
+      else if(f.ledger)try{snapshot=await deps.ledger(scope,plan.planSha256).snapshot();}catch{blockers.push('LEDGER_UNAVAILABLE_OR_RECONCILIATION_REQUIRED');}
       return {source:'BROS_DEMAND_PAUSED_CREATOR',plan,blockers,providerVerified,existingSteps:Object.keys(snapshot).length,
         canCreate:blockers.length===0,activationAvailable:false};
     },
@@ -171,14 +209,22 @@ export function createPausedCampaignService(deps:Deps){
       const plan=await planFor(scope,draft);
       if(plan.planSha256!==expectedHash)throw Error('PLAN_CHANGED_REVIEW_AGAIN');
       if(!ownerApproved(plan.planSha256))throw Error('PAUSED_PLAN_OWNER_APPROVAL_REQUIRED');
-      if(!deps.verifyCreativeForPlan)throw Error(creativeBlocker);
+      if(!hasCreativeVerifier())throw Error(creativeBlocker);
+      if(jpgTrial)await requireCreativeApproval(scope,plan);
       await deps.reauthorize();const p=await provider(),identities=await p.inputReadback(plan);
       const ledger=deps.ledger(scope,plan.planSha256),snapshot=await ledger.snapshot();
       await p.verify(plan,snapshot,identities);
       const next=steps.find(k=>!snapshot[k]?.id);
       if(next){
         await requireCreativeApproval(scope,plan);
-        await ledger.perform(next,async()=>{await deps.reauthorize();return p.create(next,plan,snapshot,identities);});
+        deps.beforeIntent?.();
+        await ledger.perform(next,async()=>{
+          await deps.reauthorize();
+          // Do not carry eligibility through an expired wait for the durable intent.
+          if(jpgTrial)await requireCreativeApproval(scope,plan);
+          deps.beforeProviderWrite?.();
+          return p.create(next,plan,snapshot,identities);
+        });
         await deps.reauthorize();
       }
       const committed=await ledger.snapshot();await p.verify(plan,committed,identities);

@@ -17,13 +17,13 @@ function headers(overrides={}) {
 const metricHeaders=[{name:"sessions"},{name:"engagedSessions"}];
 const metadata={timeZone:"Asia/Kuala_Lumpur"};
 const row=(sessions,engaged)=>({metricValues:[{value:String(sessions)},{value:String(engaged)}]});
-function fixture({authorize=async()=>identity,config=()=>conf, projected={metadata,metricHeaders,rowCount:1,rows:[row(11,7)]}}={}) {
+function fixture({authorize=async()=>identity,config=()=>conf, projected={metadata,metricHeaders,rowCount:1,rows:[row(11,7)]},status=200}={}) {
   const calls=[];
   const invoke=createGA4Handler({authorize,config,now:()=>time,transport:async(url,init)=>{
     calls.push({url,init,body:JSON.parse(init.body)});
     if(url.startsWith("https://sts.googleapis.com/"))return Response.json({access_token:"synthetic.exchange.credential"});
     if(url.startsWith("https://iamcredentials.googleapis.com/"))return Response.json({accessToken:"synthetic.analytics.credential"});
-    return Response.json(projected);
+    return Response.json(projected,{status});
   }});
   return {calls,run:(url=base,method="GET",h=headers())=>invoke(new Request(url,{method,headers:h}))};
 }
@@ -67,6 +67,30 @@ test("no rows, privacy flags, timezone mismatch and explicit zero stay distinct"
   assert.equal(projectGA4({metadata:{timeZone:"UTC"},metricHeaders,rowCount:1,rows:[row(5,3)]}).state,"timezone_mismatch");
   assert.equal(projectGA4({metadata,metricHeaders,rowCount:1,rows:[row(1,2)]}),null);
 });
+test("GA4 access, quota and generic provider failures stay distinct without exposing error bodies",async()=>{
+  for(const [status,expectedStatus,code] of [
+    [401,502,"GA4_PROPERTY_ACCESS_REJECTED"],
+    [403,502,"GA4_PROPERTY_ACCESS_REJECTED"],
+    [429,503,"GA4_PROVIDER_BUSY"],
+    [500,502,"GA4_PROPERTY_UNAVAILABLE"],
+  ]) {
+    const f=fixture({status,projected:{message:"private upstream detail",sessions:99}});
+    const r=await f.run();
+    assert.equal(r.status,expectedStatus);
+    assert.deepEqual(await r.json(),{error:code});
+    assert.match(r.headers.get("cache-control"),/no-store/);
+    assert.equal(f.calls.length,3);
+  }
+});
+
+test("revocation after a rejected property response hides the GA4 diagnostic",async()=>{
+  let checks=0;
+  const f=fixture({status:403,authorize:async()=>++checks===1?identity:{...identity,principalId:"another"}});
+  const r=await f.run();
+  assert.equal(r.status,403);
+  assert.deepEqual(await r.json(),{error:"GA4_NOT_AUTHORIZED"});
+});
+
 test("changed tenant after provider read returns no metrics",async()=>{
   let checks=0;
   const f=fixture({authorize:async()=>++checks===1?identity:{...identity,tenantId:"different"}});

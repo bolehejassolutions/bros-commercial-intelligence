@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createPilotLedger, type PilotScope } from "./meta-pilot-ledger.ts";
+import { createPilotLedger, type PilotScope, type PilotJournalRole } from "./meta-pilot-ledger.ts";
 import { createPgPilotTransaction, type PilotPool } from "./meta-pilot-pg.ts";
 import { PILOT } from "./meta-pilot-policy.ts";
 
@@ -21,7 +21,7 @@ const asRow = (v: unknown): Row => {
  * JWT claim, operator sign-in assertion or launch attestation is manufactured.
  */
 export async function verifyPilotLedger(pool: PilotPool, scope: PilotScope,
-  options?:Readonly<{pausedCampaignPlanSha256:string}>) {
+  options?:Readonly<{pausedCampaignPlanSha256:string; journalRole?:PilotJournalRole}>) {
   let phase: LedgerVerificationPhase = "snapshot";
   const ledger = createPilotLedger(createPgPilotTransaction(pool), scope,options);
   const policyKey=options?"bros-demand-paused-v1:"+options.pausedCampaignPlanSha256:PILOT.key;

@@ -28,13 +28,17 @@ async function prepareFixture(root) {
   const api = join(app, 'api/internal/demand-meta');
   const campaigns = join(app, 'api/internal/demand-meta-campaigns');
   const dashboard = join(app, 'internal/demand');
-  await Promise.all([mkdir(api,{recursive:true}), mkdir(campaigns,{recursive:true}), mkdir(dashboard,{recursive:true})]);
+  const standalone = join(dashboard, 'standalone');
+  await Promise.all([mkdir(api,{recursive:true}), mkdir(campaigns,{recursive:true}), mkdir(standalone,{recursive:true})]);
   await Promise.all([
     writeFile(join(root, 'tsconfig.json'), JSON.stringify({
       extends: join(repo, 'tsconfig.json'),
       compilerOptions: { baseUrl: '.', paths: {
         '@/lib/demand/meta-paused-campaign-runtime': [source + '/tests/browser/demand-monitor-fixture.ts'],
         '@/lib/demand/meta-direct-runtime': [source + '/tests/browser/demand-monitor-fixture.ts'],
+        '@/lib/bci/neon-preview-client-token': ['./fixture-preview-auth.ts'],
+        '@neondatabase/auth': ['./fixture-preview-auth.ts'],
+        '@neondatabase/auth/vanilla/adapters': ['./fixture-preview-auth.ts'],
         '@/*': [source + '/*'],
       } },
       include: ['app/**/*.tsx', 'app/**/*.ts'],
@@ -52,6 +56,16 @@ async function prepareFixture(root) {
       '"use client";',
       'import AcqMonitor from "@/app/internal/demand-meta-test/acq-monitor";',
       'export default function Page() { return <AcqMonitor dashboard getToken={async () => "demand.browser.fixture"} />; }',
+    ].join('\n')),
+    writeFile(join(root, 'fixture-preview-auth.ts'), [
+      'export function createAuthClient() { return {}; }',
+      'export function BetterAuthVanillaAdapter() { return {}; }',
+      'export async function requestNeonPreviewSession() { return true; }',
+      'export async function requestNeonPreviewToken() { return "demand.browser.fixture"; }',
+    ].join('\n')),
+    writeFile(join(standalone, 'page.tsx'), [
+      'import Workspace from "@/apps/demand/app/workspace";',
+      'export default function Page() { return <Workspace enabled ga4Enabled authEndpoint="http://localhost/api/auth" release={false} pausedCreatorEnabled={true} />; }',
     ].join('\n')),
     cp(join(repo, 'app/api/internal/demand-meta/route.ts'), join(api, 'route.ts')),
     cp(join(repo, 'app/api/internal/demand-meta-campaigns/route.ts'), join(campaigns, 'route.ts')),
@@ -282,6 +296,90 @@ test('DEMAND browser displays and copies validated reports and withholds invalid
     await dashboard.getByText(/Meta returned no data for these dates/).waitFor();
     assert.equal(await dashboard.locator('.acq-metrics').first().getByText('Unknown', {exact:true}).count(), 6);
     assert.equal(await dashboard.locator('.acq-metrics').first().getByText(/^RM\s*0\.00$/).count(), 0);
+
+    // Use the real standalone workspace. Meta remains on its isolated fixture and no GA4 provider is called.
+    await page.route(url => url.pathname === routePath && url.searchParams.get('view') === 'acq-v4',
+      route => route.fulfill({ status: 503, headers: { 'cache-control': 'private, no-store', vary: 'Authorization' },
+        json: { error: 'PROVIDER_UNAVAILABLE' } }));
+    let ga4Reads = 0;
+    await page.route(url => url.pathname === '/api/internal/demand-ga4', async route => {
+      const params = new URL(route.request().url()).searchParams;
+      assert.equal(params.get('view'), 'acq-v3');
+      ga4Reads += 1;
+      if (ga4Reads === 1) return route.fulfill({ status: 503, json: {} });
+      return route.fulfill({ status: 200, headers: { 'cache-control': 'private, no-store', vary: 'Authorization' },
+        json: { source:'GA4_DATA_API', view:'acq-v3', since:params.get('since'), until:params.get('until'),
+          state:'reported', sessions:18, engagedSessions:11 } });
+    });
+    const workspaceErrors = [];
+    page.on('pageerror', error => workspaceErrors.push(error.message));
+    await page.goto(origin + '/internal/demand/standalone');
+    const jpgGate=page.getByRole('group',{name:'Read-only acceptance for a fresh JPG plan'});
+    const submitJpg=jpgGate.getByRole('button',{name:'Verify JPG and Neon journal'});
+    const draftJson=jpgGate.getByLabel('Exact plan draft JSON');
+    await submitJpg.waitFor();
+    assert.equal(await submitJpg.isEnabled(),false);
+    await draftJson.fill(JSON.stringify({receipt:'must not be sent'}));
+    await submitJpg.click();
+    await jpgGate.getByText('Use the exact plan draft JSON, without a receipt or approval.').waitFor();
+    const draft={name:'Browser fixture draft',budgetMinor:100,durationDays:1,startTime:'2027-01-02T02:00:00.000Z',
+      landingUrl:'https://bros.bolehejas.com/',primaryText:'Review only',headline:'Synthetic draft',description:'',imageHash:'a'.repeat(32)};
+    const status={source:'BROS_DEMAND_SINGLE_PLAN_ACCEPTANCE_REVIEW',planSha256:'b'.repeat(64),status:'READ_ONLY_GATES_VERIFIED',
+      creativeVerified:true,journalPreflightVerified:true,canCreate:false,creationAuthorized:false,activationAuthorized:false,
+      spendAuthorized:false,durableAppendVerified:false,providerExecutionVerified:false};
+    let requests=0,unexpected=false,configured=false,simulatedWrites=0;
+    const intercept=async route=>{
+      ++requests;
+      assert.equal(route.request().method(),'POST');
+      const body=route.request().postDataJSON();
+      if(body.action==='create_paused'){
+        simulatedWrites++;
+        assert.deepEqual(body,{action:'create_paused',authorization:'CREATE_PAUSED_ONLY',draft,planSha256:status.planSha256});
+        await route.fulfill({status:200,headers:{'cache-control':'private,no-store'},json:{source:'BROS_DEMAND_PAUSED_CREATOR',
+          planSha256:status.planSha256,status:'CREATING_PAUSED',spendAuthorized:false,activationAvailable:false,
+          committedReadback:true,providerReadbackVerified:true}});
+      }else{
+        assert.deepEqual(body,{action:'review_single_plan_acceptance',draft});
+        await route.fulfill({status:200,headers:{'cache-control':'private,no-store'},json:{...status,
+          canCreate:unexpected,pausedExecutionConfigured:configured}});
+      }
+    };
+    await context.route(campaignRouteUrl,intercept);
+    await draftJson.fill(JSON.stringify(draft));
+    await submitJpg.click();
+    await jpgGate.getByText('Plan bbbbbbbb: JPG verified; journal verified. Campaign creation stays locked.').waitFor();
+    unexpected=true;
+    await submitJpg.click();
+    await jpgGate.getByText('Unexpected Preview response. No write was requested.').waitFor();
+    assert.equal(requests,2);
+    assert.equal(await jpgGate.getByRole('button',{name:'Run one PAUSED step'}).count(),0);
+    configured=true;unexpected=false;
+    await submitJpg.click();
+    const stageStep=jpgGate.getByRole('button',{name:'Run one PAUSED step'});
+    await stageStep.waitFor();
+    assert.equal(await stageStep.isEnabled(),false);
+    await jpgGate.getByRole('checkbox',{name:'Confirm one PAUSED step for this exact plan'}).check();
+    await stageStep.click();
+    await jpgGate.getByText('The last step was verified. Confirm again only to run the next PAUSED step.').waitFor();
+    assert.equal(simulatedWrites,1);
+    assert.equal(await stageStep.isEnabled(),false);
+    assert.equal(requests,4);
+    await context.unroute(campaignRouteUrl,intercept);
+    await draftJson.fill('');
+    assert.equal(await submitJpg.isEnabled(),false);
+    const campaignPicker = page.getByRole('navigation', {name:'DEMAND workspace'}).getByRole('combobox');
+    try { await campaignPicker.selectOption('acq-v3', {timeout:15_000}); }
+    catch (error) {
+      t.diagnostic(JSON.stringify({ errors:workspaceErrors, body:(await page.locator('body').innerText()).slice(0,1200) }));
+      throw error;
+    }
+    const siteTraffic = page.getByRole('region', {name:'Website traffic · GA4'});
+    await siteTraffic.getByText(/GA4 report couldn’t be loaded/).waitFor();
+    assert.equal(ga4Reads, 1);
+    await page.getByRole('button', {name:'Load report',exact:true}).click();
+    await siteTraffic.getByText('GA4 sessions', {exact:true}).waitFor();
+    assert.equal(ga4Reads, 2);
+    assert.equal(await siteTraffic.getByText('18', {exact:true}).count(), 1);
 
   } catch (error) {
     t.diagnostic(output);

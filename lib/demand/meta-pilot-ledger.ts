@@ -3,6 +3,7 @@ import { PILOT, type Snapshot, type Step, type StepResult } from "./meta-pilot-p
 type Row = Record<string, unknown>;
 type Query = (sql: string, params: readonly (string | null)[]) => Promise<{ rows: readonly unknown[] }>;
 export type PilotTransaction = <T>(fn: (query: Query) => Promise<T>) => Promise<T>;
+export type PilotJournalRole = "bci_dev_evidence_writer_restricted" | "bros_demand_preview_journal" | "bros_demand_paused_plan_writer";
 export type PilotScope = Readonly<{ tenantId: string; principalId: string }>;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 export class PilotReconciliationRequired extends Error {
@@ -25,7 +26,7 @@ function result(v: unknown): StepResult {
 
 /** Uses the existing restricted LOGIN and existing Neon DEV backend. No role creation. */
 export function createPilotLedger(transaction: PilotTransaction, scope: PilotScope,
-  options?: Readonly<{pausedCampaignPlanSha256:string}>) {
+  options?: Readonly<{pausedCampaignPlanSha256:string; journalRole?:PilotJournalRole; recoverCampaign?:boolean}>) {
   if (!UUID.test(scope.tenantId) || !UUID.test(scope.principalId)) throw Error("PILOT_SCOPE_DENIED");
   if(options&&!/^[a-f0-9]{64}$/.test(options.pausedCampaignPlanSha256))throw Error("PILOT_SCOPE_DENIED");
   const policyKey=options?"bros-demand-paused-v1:"+options.pausedCampaignPlanSha256:PILOT.key;
@@ -36,7 +37,7 @@ export function createPilotLedger(transaction: PilotTransaction, scope: PilotSco
       (SELECT count(*)::integer FROM pg_auth_members WHERE member=pg_roles.oid) AS parents
       FROM pg_roles WHERE rolname=current_user`, []);
     const r = row(identity.rows[0]);
-    if (identity.rows.length !== 1 || r.role_name !== "bci_dev_evidence_writer_restricted" ||
+    if (identity.rows.length !== 1 || r.role_name !== (options?.journalRole ?? "bci_dev_evidence_writer_restricted") ||
         r.session_role !== r.role_name || r.database_name !== "bros_intelligence_dev" || r.rolsuper !== false ||
         r.rolbypassrls !== false || r.rolcanlogin !== true || r.rolcreaterole !== false || r.rolcreatedb !== false || r.parents !== 0)
       throw Error("RESTRICTED_PILOT_LOGIN_REQUIRED");
@@ -66,24 +67,28 @@ export function createPilotLedger(transaction: PilotTransaction, scope: PilotSco
     if (after.rows.length !== 1) throw Error("PILOT_MEMBERSHIP_REVOKED");
     return answer;
   });
-  const readEvents = (query: Query) => query(`SELECT step, kind, result FROM bci_dev.demand_meta_pilot_events
+  const readEvents = (query: Query) => query(`SELECT step, kind, result, created_at FROM bci_dev.demand_meta_pilot_events
     WHERE tenant_id=$1::uuid AND product='demand' AND policy_key=$2 ORDER BY created_at, id`, [scope.tenantId, policyKey]);
   return {
-    async recoveryState(): Promise<{confirmed:Snapshot;pending:Step[]}> {
+    async recoveryState(): Promise<{confirmed:Snapshot;pending:Step[];campaignIntentAt?:number}> {
       if(!options)throw Error("PAUSED_RECOVERY_SCOPE_REQUIRED");
       return scoped(async query=>{
         const events=await readEvents(query),confirmed:Snapshot={},intents=new Set<Step>();
+        let campaignIntentAt:number|undefined;
         for(const value of events.rows){const e=row(value),step=String(e.step) as Step;
           if(!pausedSteps.includes(step))throw Error("PILOT_LEDGER_INVALID");
-          if(e.kind==='intent')intents.add(step);
+          if(e.kind==='intent'){
+            intents.add(step);
+            if(step==='campaign'&&options.recoverCampaign)campaignIntentAt=Date.parse(String(e.created_at));
+          }
           else if(e.kind==='confirmed')confirmed[step]=result(e.result);
           else throw Error("PILOT_LEDGER_INVALID");
         }
-        return {confirmed,pending:[...intents].filter(step=>!confirmed[step])};
+        return {confirmed,pending:[...intents].filter(step=>!confirmed[step]),campaignIntentAt};
       });
     },
     async confirmRecovered(step:Step,objectId:string,verifyProvider:()=>Promise<void>) {
-      if(!options||!['creative_a','ad_a'].includes(step)||!/^\d{6,30}$/.test(objectId))throw Error("PAUSED_RECOVERY_SCOPE_REQUIRED");
+      if(!options||!['creative_a','ad_a',...(options.recoverCampaign?['campaign']:[])].includes(step)||!/^\d{6,30}$/.test(objectId))throw Error("PAUSED_RECOVERY_SCOPE_REQUIRED");
       return scoped(async query=>{
         const prior=await query(`SELECT kind,result FROM bci_dev.demand_meta_pilot_events
           WHERE tenant_id=$1::uuid AND product='demand' AND policy_key=$2 AND step=$3`,[scope.tenantId,policyKey,step]);

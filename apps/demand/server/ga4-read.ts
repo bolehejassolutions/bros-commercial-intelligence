@@ -95,7 +95,15 @@ export async function runGA4(config: GA4Config, runtimeOIDC: string, view: AcqVi
     "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/"+encodeURIComponent(config.email)+":generateAccessToken",
     {scope:[readonlyScope],lifetime:"600s"},String(exchange.access_token)),"GA4_IDENTITY_UNAVAILABLE");
   if (!record(temporary) || !bearer(temporary.accessToken)) throw Error("GA4_IDENTITY_UNAVAILABLE");
-  const result = await safeJson(await post(propertyUrl,ga4Query(view,since,until),String(temporary.accessToken)),"GA4_PROPERTY_UNAVAILABLE");
+  const propertyResponse = await post(propertyUrl,ga4Query(view,since,until),String(temporary.accessToken));
+  if (!propertyResponse.ok) {
+    // Never read or forward Google's error body: it may contain account details.
+    void propertyResponse.body?.cancel().catch(()=>{});
+    if (propertyResponse.status===401 || propertyResponse.status===403) throw Error("GA4_PROPERTY_ACCESS_REJECTED");
+    if (propertyResponse.status===429) throw Error("GA4_PROVIDER_BUSY");
+    throw Error("GA4_PROPERTY_UNAVAILABLE");
+  }
+  const result = await safeJson(propertyResponse,"GA4_PROPERTY_UNAVAILABLE");
   const report = projectGA4(result);
   if (!report) throw Error("GA4_PROPERTY_UNAVAILABLE");
   return {source:"GA4_DATA_API" as const,view,since,until,...report};
@@ -134,13 +142,18 @@ export function createGA4Handler(deps:Deps) {
       const token=request.headers.get("x-vercel-oidc-token");
       if (!confinedToken(token,now)) return reply(503,{error:"GA4_IDENTITY_UNAVAILABLE"});
       const signal=AbortSignal.any([request.signal,AbortSignal.timeout(16000)]);
-      const result=await runGA4(config,token,view,since,until,deps.transport,signal);
+      const outcome=await runGA4(config,token,view,since,until,deps.transport,signal).then(
+        result=>({ok:true as const,result}),
+        (error:unknown)=>({ok:false as const,error}),
+      );
       const again=await deps.authorize(auth.slice(7)).catch(()=>null);
       if (!again || again.tenantId!==identity.tenantId || again.principalId!==identity.principalId)
         return reply(403,{error:"GA4_NOT_AUTHORIZED"});
-      return reply(200,result);
-    } catch(e) {
-      return reply(502,{error:e instanceof Error && e.message==="GA4_IDENTITY_UNAVAILABLE" ? e.message : "GA4_PROPERTY_UNAVAILABLE"});
+      if (outcome.ok) return reply(200,outcome.result);
+      const code=outcome.error instanceof Error ? outcome.error.message : null;
+      if (code==="GA4_PROVIDER_BUSY") return reply(503,{error:code});
+      if (code==="GA4_PROPERTY_ACCESS_REJECTED" || code==="GA4_IDENTITY_UNAVAILABLE") return reply(502,{error:code});
+      return reply(502,{error:"GA4_PROPERTY_UNAVAILABLE"});
     } finally {inFlight--;}
   };
 }

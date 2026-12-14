@@ -4,7 +4,12 @@ export const FIXED_META_ACCOUNT = "act_1997776120879476";
 export const FIXED_META_BUSINESS = "2091328444802994";
 export const FIXED_META_APP = "1315572270590189";
 const GRAPH = "https://graph.facebook.com/v24.0";
-const APP_NAME = "BROS Commercial Intelligence";
+export const DEMAND_META_APP = "1108419325555461";
+export type MetaApplication = "bci" | "demand";
+const META_APPLICATIONS = {
+  bci: { id: FIXED_META_APP, name: "BROS Commercial Intelligence" },
+  demand: { id: DEMAND_META_APP, name: "BROS DEMAND" },
+} as const;
 export type MetaCredentialMode = "read" | "write";
 type Reason = "VERIFIED" | "MISSING_SERVER_CONFIGURATION" | "INVALID_SERVER_CONFIGURATION" |
   "PROVIDER_REQUEST_FAILED" | "MALFORMED_PROVIDER_DATA" | "TOKEN_INVALID" |
@@ -107,12 +112,13 @@ async function providerGet(url: URL, credential: string, transport: typeof fetch
 }
 export async function inspectMetaConnection(
   mode: MetaCredentialMode, environment: NodeJS.ProcessEnv = process.env,
-  transport: typeof fetch = fetch, now = Date.now(),
+  transport: typeof fetch = fetch, now = Date.now(), application: MetaApplication = "bci",
 ): Promise<MetaConnectionStatus> {
+  const expectedApp = META_APPLICATIONS[application];
   const rawAppId = environment.META_APP_ID;
   const result: MetaConnectionStatus = {
     status: "BLOCKED", reason: "MISSING_SERVER_CONFIGURATION", mode,
-    appId: rawAppId === FIXED_META_APP ? FIXED_META_APP : null,
+    appId: rawAppId === expectedApp.id ? expectedApp.id : null,
     accountId: FIXED_META_ACCOUNT, businessPortfolioId: FIXED_META_BUSINESS,
     checks: { token: false, app: false, account: false }, expiresAt: null, dataAccessExpiresAt: null,
     providerFailure: null,
@@ -123,7 +129,7 @@ export async function inspectMetaConnection(
     if (!rawAppId || !secret || !token) fail("MISSING_SERVER_CONFIGURATION");
     if (!/^\d{6,}$/.test(rawAppId) || secret.length < 16 || token.length < 16 ||
         /\s/.test(secret) || /\s/.test(token)) fail("INVALID_SERVER_CONFIGURATION");
-    if (rawAppId !== FIXED_META_APP) fail("APP_IDENTITY_MISMATCH");
+    if (rawAppId !== expectedApp.id) fail("APP_IDENTITY_MISMATCH");
     const appId = rawAppId;
     const appCredential = appId + "|" + secret;
     const get = (url: URL, credential: string, phase: "token" | "app" | "app_ownership" | "account") =>
@@ -139,7 +145,7 @@ export async function inspectMetaConnection(
     // Read business ownership with the app-bound business caller verified above.
     // Keep the app access credential confined to token introspection.
     const app = await get(appUrl, token, "app");
-    if (app.id !== appId || app.name !== APP_NAME) fail("APP_IDENTITY_MISMATCH");
+    if (app.id !== appId || app.name !== expectedApp.name) fail("APP_IDENTITY_MISMATCH");
     // Do not request optional Application ownership fields that can reject the
     // entire core read. Prove ownership through the fixed Business owned_apps
     // edge instead; token app-binding or a matching display name is insufficient.

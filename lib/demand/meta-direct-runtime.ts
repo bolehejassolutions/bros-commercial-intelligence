@@ -1,4 +1,6 @@
 import "server-only";
+import {inspectPreviewJournal} from "./preview-journal-policy-review.ts";
+import {inspectHostedDurableJournal,type DurableJournalPreflight} from "./hosted-durable-journal-preflight.ts";
 import { createDemandOperatorStatusHandler } from "./meta-operator-http.ts";
 import { Pool } from "pg";
 import { createNeonAuthPrincipalVerifier, type NeonAuthVerifyStage } from "../bci/neon-auth-principal.ts";
@@ -78,8 +80,8 @@ function connectionShape(value: unknown): ConnectionShape {
 /** Server-log diagnostic labels are fixed and per request. No secrets or identifiers. */
 type MembershipStep = "configuration" | "connection" | "role" | "posture" | "scope" | "rows";
 let membershipPool: Pool | null = null;
-function getMemberships(mark: (step: MembershipStep) => void) {
-  if (!admissionConfigured()) throw new Error("DEMAND_META_PREVIEW_DISABLED");
+function getMemberships(mark: (step: MembershipStep) => void, admitted = admissionConfigured) {
+  if (!admitted()) throw new Error("DEMAND_META_PREVIEW_DISABLED");
   if (!membershipPool) {
     mark("configuration");
     let config: ReturnType<typeof parseNeonDevConnection>;
@@ -224,10 +226,10 @@ const pilotTransaction: PilotTransaction = async fn => {
   return createPgPilotTransaction(getEvidenceWriterPool())(fn);
 };
 
-async function authorizeDemandOperator(jwt: string) {
+async function authorizeDemandOperator(jwt: string, admitted = admissionConfigured) {
   const principal = await verifier(jwt);
   if (!principal || principal.authenticated !== true) throw Error("DEMAND_SESSION_REJECTED");
-  const grants = await Promise.resolve().then(() => getMemberships(() => {})(principal.userId, "demand"))
+  const grants = await Promise.resolve().then(() => getMemberships(() => {}, admitted)(principal.userId, "demand"))
     .catch(() => { throw Error("DEMAND_MEMBERSHIP_UNAVAILABLE"); });
   if (grants.length !== 1 || grants[0].active !== true || grants[0].product !== "demand" ||
       grants[0].principalId !== principal.userId ||
@@ -265,6 +267,66 @@ export const demandMetaPilotRuntime = {
     return verifyPilotLedger(getEvidenceWriterPool(),scope,{pausedCampaignPlanSha256:randomBytes(32).toString("hex")});
   },
 };
+
+
+/** Standalone gets only the PAUSED creator dependencies, not the legacy routes. */
+export function createStandaloneCampaignRuntime(admitted: () => boolean): Pick<typeof demandMetaPilotRuntime,
+  "enabled"|"providerActionsEnabled"|"authorize"|"authorizeContentDemand"|"campaignTransaction"|"verifyCampaignLedger"> & {inspectJournal:(scope:import("./meta-pilot-ledger.ts").PilotScope,hash:string)=>ReturnType<typeof inspectPreviewJournal>; inspectDurableJournal:(scope:import("./meta-pilot-ledger.ts").PilotScope,hash:string)=>Promise<DurableJournalPreflight>; boundedPreviewTransaction:PilotTransaction} {
+  const authorize=async (jwt:string)=>{
+    if(!admitted())throw Error("DEMAND_SESSION_REJECTED");
+    return authorizeDemandOperator(jwt,admitted);
+  };
+  const ledgerEnabled=()=>admitted() && process.env.BROS_DEMAND_META_CREATOR_LEDGER==="reviewed-v1" &&
+    !!process.env.BROS_DEMAND_PREVIEW_JOURNAL_DATABASE_URL;
+  const role="bros_demand_preview_journal" as const;
+  let journalPool:Pool|undefined;
+  function getJournalPool(){
+    if(!journalPool){
+      const config=parseNeonDevConnection(process.env.BROS_DEMAND_PREVIEW_JOURNAL_DATABASE_URL,role);
+      journalPool=new Pool({...config,max:1,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,
+        allowExitOnIdle:true,query_timeout:7000,application_name:"bros-demand-preview-journal"});
+      journalPool.on("error",()=>{});
+    }
+    return journalPool;
+  }
+  let durablePool:Pool|undefined;
+  function getDurablePreflightPool(){
+    if(!admitted()||process.env.VERCEL_ENV!=='preview'||process.env.BROS_DEMAND_DURABLE_JOURNAL_PREFLIGHT!=='enabled')throw Error('DURABLE_PREFLIGHT_DISABLED');
+    if(!durablePool){
+      const config=parseNeonDevConnection(process.env.BROS_DEMAND_PAUSED_PLAN_WRITER_DATABASE_URL,'bros_demand_paused_plan_writer');
+      durablePool=new Pool({...config,max:1,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,
+        allowExitOnIdle:true,query_timeout:7000,application_name:'bros-demand-durable-preflight'});
+      durablePool.on("error",()=>{});
+    }
+    return durablePool;
+  }
+  return {
+    enabled:admitted,
+    providerActionsEnabled:()=>false,
+    authorize,
+    async authorizeContentDemand(jwt:string) {
+      const scope=await authorize(jwt);
+      const grants=await getMemberships(()=>{},admitted)(scope.principalId,"content");
+      if(grants.length!==1||!grants[0].active||grants[0].product!=="content"||
+          grants[0].principalId!==scope.principalId||grants[0].tenantId.toLowerCase()!==scope.tenantId)throw Error();
+      return scope;
+    },
+    boundedPreviewTransaction:(async fn=>{
+      if(!admitted()||process.env.VERCEL_ENV!=='preview'||
+         process.env.BROS_DEMAND_STANDALONE_EXECUTION!=='owner-approved-v1')throw Error('PREVIEW_EXECUTION_DISABLED');
+      return createPgPilotTransaction(getDurablePreflightPool())(fn);
+    }) satisfies PilotTransaction,
+    // Legacy standalone transaction remains probe-only.
+    campaignTransaction:async ()=>{throw Error("PREVIEW_JOURNAL_PROBE_ONLY");},
+    inspectDurableJournal:(scope,hash)=>inspectHostedDurableJournal(getDurablePreflightPool,
+      process.env.BROS_DEMAND_DURABLE_JOURNAL_REGISTRATION,scope,hash),
+    inspectJournal:(scope,hash)=>inspectPreviewJournal(()=>{if(!ledgerEnabled())throw Error();return getJournalPool();},scope,hash),
+    async verifyCampaignLedger(scope) {
+      if(!ledgerEnabled())throw Error();
+      return verifyPilotLedger(getJournalPool(),scope,{pausedCampaignPlanSha256:randomBytes(32).toString("hex"),journalRole:role});
+    },
+  };
+}
 
 /** Never materialize an unbounded Graph response, including provider error bodies. */
 async function readOperatorGraphJson(response: Response): Promise<unknown> {

@@ -38,8 +38,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Install isolated pinned PostgreSQL test engine
+        run: |
+          npm install --prefix "$RUNNER_TEMP/demand-pglite-qa" --ignore-scripts --no-audit --no-fund --no-package-lock @electric-sql/pglite@0.3.14
+          printf 'PGLITE_QA_MODULE=file://%s/demand-pglite-qa/node_modules/@electric-sql/pglite/dist/index.js\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Test fail-closed dry-run engine
-        run: node --experimental-strip-types --test tests/*.test.mjs
+        run: |
+          test -n "$PGLITE_QA_MODULE"
+          node --experimental-strip-types --test tests/*.test.mjs
       - name: Test typed paused campaign proposal
         if: ${{ hashFiles('tests/meta-paused-proposal.test.ts') != '' }}
         run: node --experimental-strip-types --test tests/meta-paused-proposal.test.ts
