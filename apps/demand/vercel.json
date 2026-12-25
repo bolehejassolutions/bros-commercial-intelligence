@@ -2,7 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
-      "dev/demand-monitor-snapshot-20261224": false
+      "dev/demand-monitor-snapshot-20261224": false,
+      "dev/demand-owner-identity-qa-20261225": false
     }
   }
 }

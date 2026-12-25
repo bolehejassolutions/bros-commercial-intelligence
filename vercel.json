@@ -11,7 +11,8 @@
       "work/demand-monitor-browser-acceptance-20261113": false,
       "work/demand-copy-report-20261113": false,
       "integration/demand-monitor-followthrough-20261120": false,
-      "dev/demand-monitor-snapshot-20261224": false
+      "dev/demand-monitor-snapshot-20261224": false,
+      "dev/demand-owner-identity-qa-20261225": false
     }
   },
   "crons": [
