@@ -1,0 +1,2 @@
+# Hash-bound review source bytes must survive Windows autocrlf checkouts.
+content-review-sources/**/source.json -text

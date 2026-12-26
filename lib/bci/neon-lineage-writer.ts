@@ -120,9 +120,9 @@ function createAuthenticatedBciLineageOperation(deps: Dependencies, readbackOnly
       typeof deps.membershipsFor !== "function" || typeof deps.transaction !== "function") deny();
   return async (request: Request): Promise<Readonly<{ insertedIds: readonly string[]; replayedIds: readonly string[] }>> => {
     try {
+      if (!exact(request, ["product", "records"])) deny();
       const product = request.product;
-      if (!exact(request, ["product", "records"]) ||
-          (product !== "content" && product !== "demand") ||
+      if ((product !== "content" && product !== "demand") ||
           !Array.isArray(request.records) || request.records.length < 1 || request.records.length > 100) deny();
       // Pin caller-owned product, rows and nested ancestry BEFORE any JWT,
       // membership or SQL await. Later mutations cannot change authorized scope

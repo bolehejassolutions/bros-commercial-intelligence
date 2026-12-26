@@ -279,3 +279,17 @@ test("writer denies SQL membership revocation before writing and before commit",
   }
 });
 
+
+test("lineage write and readback reject outer accessors before getter, auth or database calls", async () => {
+  for (const prepare of [createAuthenticatedBciLineageWriter, createAuthenticatedBciLineageReadback]) {
+    let reads = 0, auth = 0, memberships = 0, db = 0;
+    const op = prepare({ authenticate: async () => { auth++; return { userId, authenticated: true }; },
+      membershipsFor: async () => { memberships++; return [grant]; },
+      transaction: async () => { db++; throw new Error("unexpected database call"); } });
+    const productAccessor = { get product() { reads++; return "content"; }, records: [evidence] };
+    const recordsAccessor = { product: "content", get records() { reads++; return [evidence]; } };
+    await assert.rejects(op(productAccessor), denied);
+    await assert.rejects(op(recordsAccessor), denied);
+    assert.deepEqual([reads, auth, memberships, db], [0, 0, 0, 0]);
+  }
+});
