@@ -1,3 +1,4 @@
+import {createAuthenticatedDemandDecisionReview} from "../lib/bci/neon-demand-decision-review.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { interpretPersistedDemandMetaSignal, DEMAND_META_SIGNAL_SOURCE_SHA256, DEMAND_META_SIGNAL_DEFINED_AT }
@@ -137,4 +138,35 @@ test("readback-only operation rejects absent signal without inserting it",async(
     transaction:h.deps.readbackTransaction});
   await assert.rejects(read({product:"demand",records:[interpretation.evidence,interpretation.signal]}));
   assert.equal(h.state.inserts,0);assert.equal(h.state.nodes.size,1);
+});
+
+test("decision review independently reads source and root, makes no write and cannot claim missing signal",async()=>{
+  const h=harness();
+  const r=await createAuthenticatedDemandDecisionReview(h.deps)();
+  assert.equal(r.evidenceRoot,"confirmed");assert.equal(r.signal,"not_confirmed");
+  assert.equal(r.nextStep,"confirm_signal");assert.equal(r.historical,true);
+  assert.equal(r.verifiedPaidOrders,null);assert.equal(r.actionAuthorized,false);
+  assert.equal(r.learningRecorded,false);assert.equal(h.state.inserts,0);
+  assert.equal(h.state.writeCommits,0);assert.ok(!h.state.events.includes("BEGIN:write"));
+});
+test("decision review confirms signal only after exact committed lineage, and never approves anything",async()=>{
+  const h=harness(); await h.save();const before=h.state.inserts, commits=h.state.writeCommits;
+  const linked={caseId:"a474cd88-76a3-4c96-8cde-4fcfea45be83",evidenceId:source.id,tenantId:tenant,product:"demand",status:"REVIEW"};
+  const r=await createAuthenticatedDemandDecisionReview({...h.deps,readReceipt:async()=>({...source,linkedCase:linked})})();
+  assert.equal(r.signal,"confirmed");assert.equal(r.caseLink,"review");assert.equal(r.nextStep,"reconcile_paid_order");
+  assert.equal(r.outcomeVerified,false);assert.equal(r.providerAttested,false);assert.equal(r.verifiedCpaMinor,null);
+  assert.equal(r.observed.metaAttributedPurchases,1);assert.equal(r.verifiedPaidOrders,null);
+  assert.equal(h.state.inserts,before);assert.equal(h.state.writeCommits,commits);
+});
+test("decision review fails closed on bad identity, root, membership or changed fixed source",async()=>{
+  for(const fault of ["bad-jwt","missing-root","impersonation"]) {
+    const h=harness(fault);await assert.rejects(createAuthenticatedDemandDecisionReview(h.deps)(),/BCI_DEMAND_REVIEW_DENIED/);
+    assert.equal(h.state.inserts,0);assert.equal(h.state.writeCommits,0);
+  }
+  const h=harness();let reads=0;
+  const altered={...h.deps,readReceipt:async()=>++reads===1?source:{...source,metrics:{...source.metrics,spend_minor:1}}};
+  await assert.rejects(createAuthenticatedDemandDecisionReview(altered)(),/BCI_DEMAND_REVIEW_DENIED/);
+  const changed={...h.deps,readReceipt:async()=>{h.state.revoked=true;return source;}};
+  await assert.rejects(createAuthenticatedDemandDecisionReview(changed)(),/BCI_DEMAND_REVIEW_DENIED/);
+  assert.equal(h.state.inserts,0);
 });

@@ -6,6 +6,7 @@ import { BetterAuthVanillaAdapter, type BetterAuthVanillaAdapterInstance } from 
 import { requestNeonPreviewToken, NeonPreviewTokenUnavailable, requestNeonPreviewSession } from "@/lib/bci/neon-preview-client-token";
 import { runNeonPreviewNegativeChecks, runNeonPreviewEmptyTenantIsolationSmoke } from "@/lib/bci/neon-preview-negative-checks";
 import { demandReviewProposal, parseDemandProposalResponse } from "@/lib/bci/neon-demand-proposal-client";
+import {parseDemandDecisionReview,type DemandDecisionReview} from "@/lib/bci/demand-decision-review-contract";
 
 const operatorEmail = "rasymokh@gmail.com";
 const authBase = "https://ep-fancy-queen-b30g0cjn.neonauth.c-4.ap-southeast-1.aws.neon.tech/bros_intelligence_dev/auth";
@@ -37,6 +38,7 @@ export default function NeonPreviewSignIn() {
   const [lineageReceiptResult, setLineageReceiptResult] = useState<string | null>(null);
   const [proposalResult, setProposalResult] = useState<string | null>(null);
   const [signalResult, setSignalResult] = useState<string | null>(null);
+  const [decisionReview,setDecisionReview]=useState<DemandDecisionReview|null>(null);
   const [product, setProduct] = useState<"content" | "demand">("content");
 
   useEffect(() => {
@@ -235,7 +237,7 @@ export default function NeonPreviewSignIn() {
 
   async function createDemandReviewCase() {
     if (busy || product !== "demand") return;
-    setBusy(true); setCaseLinkResult(null);
+    setBusy(true); setCaseLinkResult(null); setDecisionReview(null);
     setMessage("Requesting signed DEV-only case/link append for the existing Meta receipt…");
     try {
       if (!await hasVerifiedOperatorSession()) throw new Error();
@@ -293,9 +295,29 @@ export default function NeonPreviewSignIn() {
     } finally { setBusy(false); }
   }
 
+  async function reviewDemandReadiness() {
+    if(busy || step!=="ready" || product!=="demand")return;
+    setBusy(true);setDecisionReview(null);
+    setMessage("Reading historical DEV evidence and decision readiness (no writes).");
+    try {
+      if(!await hasVerifiedOperatorSession()) {setStep("start");throw Error();}
+      const token=await requestNeonPreviewToken(auth());
+      const response=await fetch("/api/internal/neon-lineage-receipt?operation=demand-meta-review-v1",{
+        method:"GET",headers:{Authorization:"Bearer "+token},cache:"no-store",redirect:"error",
+        credentials:"same-origin",signal:AbortSignal.timeout(35000),
+      });
+      if(response.status!==200 || !/no-store/i.test(response.headers.get("cache-control")||"") ||
+          !/Authorization/i.test(response.headers.get("vary")||""))throw Error();
+      const raw=await response.text();if(raw.length>4096)throw Error();
+      const review=parseDemandDecisionReview(JSON.parse(raw));
+      setDecisionReview(review);setMessage("Historical DEV review loaded. No decision or action was authorized.");
+    } catch {
+      setDecisionReview(null);setMessage("Historical DEV review could not be verified. No result or permission is claimed.");
+    } finally{setBusy(false);}
+  }
   async function saveDemandMetaSignal() {
     if (busy || product !== "demand" || step !== "ready") return;
-    setBusy(true); setSignalResult(null);
+    setBusy(true); setSignalResult(null); setDecisionReview(null);
     setMessage("Saving the bounded historical Meta observation and checking its committed source and lineage…");
     let requested = false;
     try {
@@ -392,6 +414,7 @@ export default function NeonPreviewSignIn() {
   function refreshSignIn() {
     if (busy) return;
     setCode("");
+    setDecisionReview(null);
     setStep("start");
     setMessage("Request a fresh sign-in code. After signing in, review the proposal and submit it explicitly; no write will be retried automatically.");
   }
@@ -412,6 +435,7 @@ export default function NeonPreviewSignIn() {
       setCaseLinkResult(null);
       setProposalResult(null);
       setSignalResult(null);
+      setDecisionReview(null);
       setMessage("You have signed out of this development session.");
     } catch { setMessage("Sign-out could not be confirmed. Please try again."); }
     finally { setBusy(false); }
@@ -471,7 +495,7 @@ export default function NeonPreviewSignIn() {
             <p className="luminous-eyebrow">RESTRICTED OPERATOR OPERATIONS</p>
             <label>
               Product
-              <select value={product} disabled={busy} onChange={event => setProduct(event.target.value === "demand" ? "demand" : "content")}>
+              <select value={product} disabled={busy} onChange={event => {setDecisionReview(null);setProduct(event.target.value === "demand" ? "demand" : "content");}}>
                 <option value="content">BROS CONTENT</option>
                 <option value="demand">BROS DEMAND</option>
               </select>
@@ -484,6 +508,19 @@ export default function NeonPreviewSignIn() {
             <button type="button" disabled={busy || product !== "demand"} onClick={createDemandReviewCase}>Save existing Meta receipt as REVIEW case (DEV only)</button>
             <button type="button" disabled={busy || product !== "demand"} onClick={saveDemandEvidenceLineage}>Append existing Meta receipt to unverified lineage (DEV only)</button>
             <button type="button" disabled={busy || product !== "demand"} onClick={saveDemandMetaSignal}>Save historical Meta observation + verify readback (DEV)</button>
+            {product==="demand" ? <section className="auth-form" aria-label="Historical DEMAND decision readiness">
+              <h2>Evidence to decision</h2>
+              <p>Historical DEV receipt only, not the current RM90 campaign. Read before acting.</p>
+              <button type="button" disabled={busy} onClick={reviewDemandReadiness}>Review decision readiness (read only)</button>
+              {decisionReview ? <div className="auth-form" aria-live="polite">
+                <p><strong>Observation window:</strong> {decisionReview.periodStart.slice(0,10)} to {decisionReview.periodEnd.slice(0,10)} (UTC)</p>
+                <p><strong>Reported, unverified:</strong> {decisionReview.observed.inlineLinkClicks} link clicks; {decisionReview.observed.landingPageViews} landing-page views; {decisionReview.observed.metaAttributedPurchases} Meta-attributed purchases; {decisionReview.observed.pixelPurchaseEvents} Pixel purchase events. These do not establish actual orders.</p>
+                <p><strong>Evidence root:</strong> Confirmed in DEV lineage. <strong>Observation signal:</strong> {decisionReview.signal==="confirmed"?"Confirmed in DEV lineage (unverified source)":"Not confirmed; this does not mean missing."}</p>
+                <p><strong>Case:</strong> {decisionReview.caseLink==="review"?"Linked REVIEW case; not approved.":"Not linked to the reviewed case."}</p>
+                <p><strong>Next step:</strong> {decisionReview.nextStep==="confirm_signal"?"Confirm the existing historical observation signal and its lineage.":decisionReview.nextStep==="review_case"?"Review the linked case before proposing an action.":"Reconcile consented first-party paid-order evidence before measuring acquisition."}</p>
+                <p><strong>Decision / outcome / learning:</strong> Not authorized or verified. Actual paid orders and CPA remain unknown; no causal claim.</p>
+              </div>:null}
+            </section>:null}
             {product === "demand" ? <section className="auth-form" aria-label="Review BROS DEMAND DEV proposal">
               <h2>Review proposed diagnosis (DEV only)</h2>
               <p><strong>Hypothesis:</strong> {demandReviewProposal.hypothesis}</p>

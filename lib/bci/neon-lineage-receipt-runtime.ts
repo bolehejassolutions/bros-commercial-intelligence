@@ -12,6 +12,7 @@ import { createNeonDevReadRows } from "./neon-dev-read-rows.ts";
 import { BciLineageWriteDenied, createAuthenticatedBciLineageWriter, createPgLineageWriteTransaction,
   createPgLineageReadTransaction } from "./neon-lineage-writer.ts";
 import { createAuthenticatedDemandMetaSignal } from "./neon-demand-signal.ts";
+import { createAuthenticatedDemandDecisionReview } from "./neon-demand-decision-review.ts";
 import { createDemandMetaReceiptReader } from "../demand/meta-persisted-diagnosis.ts";
 import { isNeonPreviewEnabled } from "./neon-preview-handler.ts";
 import { createPgReadOnlyTransaction, parseNeonDevConnection } from "./neon-readonly-transaction.ts";
@@ -101,3 +102,19 @@ export async function appendFixedDemandMetaReceiptLineage(token: unknown) {
   } catch { return denied(); }
 }
 
+
+/** Private historical review uses only the existing scoped READ ONLY connections. */
+export async function reviewFixedDemandMetaSignal(token:string) {
+  if(!isNeonPreviewEnabled(process.env)) denied();
+  try {
+    await verify(token);
+    const d=deps ??= createDeps();
+    signalReader ??= createDemandMetaReceiptReader(createPgReadOnlyTransaction(poolFor(
+      process.env.BCI_NEON_DEV_EVIDENCE_WRITER_DATABASE_URL,"bci_dev_evidence_writer_restricted")));
+    return await createAuthenticatedDemandDecisionReview({
+      authenticate:()=>verify(token),membershipsFor:d.membershipsFor,
+      readReceipt:(tenantId,principalId)=>signalReader!(tenantId,principalId),
+      readbackTransaction:d.readbackTransaction,
+    })();
+  } catch{return denied();}
+}
